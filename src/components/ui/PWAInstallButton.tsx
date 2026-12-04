@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePWAInstall } from '@/src/hooks/usePWAInstall';
+import { useLanguage } from '@/src/lib/LanguageContext';
 import { cn } from '@/src/lib/utils';
 
 interface PWAInstallButtonProps {
@@ -18,9 +19,9 @@ interface PWAInstallButtonProps {
 
 export function PWAInstallButton({ variant = 'topbar', className }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, isInIframe, install } = usePWAInstall();
+  const { t } = useLanguage();
   const [showGuideModal, setShowGuideModal] = useState(false);
 
-  // Only hide when already launched as an installed standalone PWA
   if (isInstalled) {
     return null;
   }
@@ -50,7 +51,7 @@ export function PWAInstallButton({ variant = 'topbar', className }: PWAInstallBu
           )}
         >
           <Download size={13} aria-hidden="true" />
-          <span>Install App</span>
+          <span>{t('pwa.installApp')}</span>
         </button>
       )}
 
@@ -58,15 +59,15 @@ export function PWAInstallButton({ variant = 'topbar', className }: PWAInstallBu
         <button
           type="button"
           onClick={handleClick}
-          aria-label="Install Web App"
-          title="Install Web App"
+          aria-label={t('pwa.installWebApp')}
+          title={t('pwa.installWebApp')}
           className={cn(
             'min-h-[40px] inline-flex items-center gap-1 rounded-xl bg-[#083D91] hover:bg-[#07366D] text-white px-2.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap',
             className
           )}
         >
           <Download size={14} aria-hidden="true" />
-          <span className="hidden min-[360px]:inline">App</span>
+          <span className="hidden min-[360px]:inline">{t('pwa.appShort')}</span>
         </button>
       )}
 
@@ -80,7 +81,7 @@ export function PWAInstallButton({ variant = 'topbar', className }: PWAInstallBu
           )}
         >
           <Smartphone size={16} aria-hidden="true" />
-          <span>Install Web App</span>
+          <span>{t('pwa.installWebApp')}</span>
         </button>
       )}
 
@@ -94,7 +95,7 @@ export function PWAInstallButton({ variant = 'topbar', className }: PWAInstallBu
           )}
         >
           <Download size={14} aria-hidden="true" />
-          <span>Install Web App</span>
+          <span>{t('pwa.installWebApp')}</span>
         </button>
       )}
 
@@ -114,23 +115,21 @@ export function PWAInstallButton({ variant = 'topbar', className }: PWAInstallBu
               <div className="flex items-center gap-3">
                 <img
                   src={`${import.meta.env.BASE_URL}pwa-192x192.png`}
-                  alt="Rwanda Opportunities"
+                  alt={t('common.appName')}
                   className="w-11 h-11 rounded-xl border border-slate-200 shrink-0"
                 />
                 <div>
                   <h2 id="pwa-install-guide-title" className="text-base font-bold text-[#083D91]">
-                    Install Rwanda Opportunities
+                    {t('pwa.guideTitle')}
                   </h2>
-                  <p className="text-xs text-slate-500">
-                    Use Rwanda Opportunities like a native app on your device
-                  </p>
+                  <p className="text-xs text-slate-500">{t('pwa.guideSubtitle')}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowGuideModal(false)}
                 className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                aria-label="Close install instructions"
+                aria-label={t('pwa.closeGuide')}
               >
                 <X size={18} />
               </button>
@@ -138,11 +137,7 @@ export function PWAInstallButton({ variant = 'topbar', className }: PWAInstallBu
 
             {isInIframe ? (
               <div className="space-y-4 mb-5">
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  You are currently viewing this site inside an embedded preview window. Browsers
-                  require opening the app in its own tab before installing it to your home screen
-                  or desktop.
-                </p>
+                <p className="text-sm text-slate-600 leading-relaxed">{t('pwa.iframeDesc')}</p>
                 <a
                   href={currentUrl}
                   target="_blank"
@@ -151,7 +146,7 @@ export function PWAInstallButton({ variant = 'topbar', className }: PWAInstallBu
                   className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#14B8A6] hover:bg-[#0D9488] text-white text-sm font-bold transition-colors px-4 py-2.5"
                 >
                   <ExternalLink size={16} aria-hidden="true" />
-                  <span>Open Standalone Tab to Install</span>
+                  <span>{t('pwa.openStandalone')}</span>
                 </a>
               </div>
             ) : isIOS ? (
@@ -161,8 +156,8 @@ export function PWAInstallButton({ variant = 'topbar', className }: PWAInstallBu
                     1
                   </span>
                   <span className="flex items-center gap-1.5 flex-wrap">
-                    Tap the <Share size={16} className="text-[#083D91] inline" />{' '}
-                    <strong>Share</strong> button in Safari&apos;s toolbar.
+                    <Share size={15} className="text-[#083D91] inline shrink-0" aria-hidden="true" />
+                    <span>{t('pwa.iosStep1')}</span>
                   </span>
                 </li>
                 <li className="flex items-center gap-3 rounded-xl bg-slate-50 p-3 border border-slate-100">
@@ -170,17 +165,15 @@ export function PWAInstallButton({ variant = 'topbar', className }: PWAInstallBu
                     2
                   </span>
                   <span className="flex items-center gap-1.5 flex-wrap">
-                    Scroll and tap <PlusSquare size={16} className="text-[#14B8A6] inline" />{' '}
-                    <strong>Add to Home Screen</strong>.
+                    <PlusSquare size={15} className="text-[#14B8A6] inline shrink-0" aria-hidden="true" />
+                    <span>{t('pwa.iosStep2')}</span>
                   </span>
                 </li>
                 <li className="flex items-center gap-3 rounded-xl bg-slate-50 p-3 border border-slate-100">
                   <span className="w-6 h-6 rounded-full bg-[#083D91] text-white text-xs font-bold flex items-center justify-center shrink-0">
                     3
                   </span>
-                  <span>
-                    Tap <strong>Add</strong> in the top-right corner to launch as a standalone app.
-                  </span>
+                  <span>{t('pwa.iosStep3')}</span>
                 </li>
               </ol>
             ) : (
@@ -190,25 +183,21 @@ export function PWAInstallButton({ variant = 'topbar', className }: PWAInstallBu
                     1
                   </span>
                   <span className="flex items-center gap-1.5 flex-wrap">
-                    Look for the <MonitorDown size={16} className="text-[#083D91] inline" />{' '}
-                    <strong>Install</strong> icon in your browser&apos;s address bar, or open the
-                    browser menu (<strong>⋮</strong>).
+                    <MonitorDown size={15} className="text-[#083D91] inline shrink-0" aria-hidden="true" />
+                    <span>{t('pwa.browserStep1')}</span>
                   </span>
                 </li>
                 <li className="flex items-center gap-3 rounded-xl bg-slate-50 p-3 border border-slate-100">
                   <span className="w-6 h-6 rounded-full bg-[#083D91] text-white text-xs font-bold flex items-center justify-center shrink-0">
                     2
                   </span>
-                  <span>
-                    Select <strong>Install Rwanda Opportunities</strong> or{' '}
-                    <strong>Add to Home screen</strong>.
-                  </span>
+                  <span>{t('pwa.browserStep2')}</span>
                 </li>
                 <li className="flex items-center gap-3 rounded-xl bg-slate-50 p-3 border border-slate-100">
                   <span className="w-6 h-6 rounded-full bg-[#083D91] text-white text-xs font-bold flex items-center justify-center shrink-0">
                     3
                   </span>
-                  <span>Launch anytime from your home screen, dock, or desktop apps list.</span>
+                  <span>{t('pwa.browserStep3')}</span>
                 </li>
               </ol>
             )}
@@ -218,7 +207,7 @@ export function PWAInstallButton({ variant = 'topbar', className }: PWAInstallBu
               onClick={() => setShowGuideModal(false)}
               className="w-full min-h-[44px] rounded-xl bg-[#083D91] hover:bg-[#07366D] text-white text-sm font-bold transition-colors cursor-pointer"
             >
-              Got it
+              {t('pwa.gotIt')}
             </button>
           </div>
         </div>

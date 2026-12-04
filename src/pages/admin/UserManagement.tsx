@@ -9,10 +9,13 @@ import { DeleteConfirmModal } from '../../components/admin/DeleteConfirmModal';
 import { BulkActionBar, ActionFeedbackBanner, FeedbackState } from '../../components/admin/BulkActionBar';
 import { ImageUploadField } from '../../components/admin/ImageUploadField';
 import { deleteAssetByUrl } from '../../lib/mediaUpload';
+import { useLanguage } from '../../lib/LanguageContext';
+import { translateRole, translateStatus, translateModuleLabel } from '../../lib/i18n';
 
 const MODULE_CHOICES = ['News', 'Jobs', 'Scholarships', 'Tenders', 'Others'];
 
 export function UserManagement() {
+  const { t, language, formatNumber } = useLanguage();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -32,7 +35,7 @@ export function UserManagement() {
       setUsers(snap.docs.map(d => ({ id: d.id, ...d.data() } as AdminUser)));
     } catch (e) {
       console.error(e);
-      setFeedback({ type: 'error', message: 'Failed to load user accounts.'});
+      setFeedback({ type: 'error', message: t('admin.users.loadErr') });
     } finally {
       setLoading(false);
     }
@@ -46,13 +49,13 @@ export function UserManagement() {
 
   const getProtectionReason = (user: AdminUser): string | null => {
     if (user.id === auth.currentUser?.uid) {
-      return 'You cannot delete your own active administrator account.';
+      return t('admin.users.cannotDeleteSelf');
     }
-    if (user.email === 'emmanuelmuke58@gmail.com') {
-      return 'Primary Super Admin account is protected.';
+    if ((user.email || '').toLowerCase() === 'emmanuelmuke58@gmail.com') {
+      return t('admin.users.protectedPrimary');
     }
     if (user.role === 'super_admin'&& user.status === 'active'&& activeSuperAdmins.length <= 1) {
-      return 'Cannot delete the last active Super Admin account.';
+      return t('admin.users.cannotDeleteLastSuper');
     }
     return null;
   };
@@ -60,32 +63,38 @@ export function UserManagement() {
   const updateRole = async (userId: string, role: string) => {
     const target = users.find(u => u.id === userId);
     if (target?.role === 'super_admin'&& role !== 'super_admin'&& activeSuperAdmins.length <= 1) {
-      setFeedback({ type: 'error', message: 'Cannot downgrade the last active Super Admin.'});
+      setFeedback({ type: 'error', message: t('admin.users.cannotDowngradeLastSuper') });
       return;
     }
     try {
       await updateDoc(doc(db, 'users', userId), { role });
       await logActivity('users', 'edit', `Updated user role to ${role}`, userId);
-      setFeedback({ type: 'success', message: 'User role updated.'});
+      setFeedback({ type: 'success', message: t('admin.users.roleUpdated') });
       fetchUsers();
     } catch (e: any) {
-      setFeedback({ type: 'error', message: e?.message || 'Failed to update role.'});
+      setFeedback({ type: 'error', message: extractErrorMessage(e, t('admin.users.roleUpdateFail')) });
     }
   };
 
   const toggleStatus = async (user: AdminUser) => {
     if (user.id === auth.currentUser?.uid) {
-      setFeedback({ type: 'error', message: 'You cannot suspend your own active account.'});
+      setFeedback({ type: 'error', message: t('admin.users.cannotSuspendSelf') });
       return;
     }
     const newStatus = user.status === 'active'? 'suspended': 'active';
     try {
       await updateDoc(doc(db, 'users', user.id), { status: newStatus });
       await logActivity('users', 'edit', `Changed user status to ${newStatus}`, user.id);
-      setFeedback({ type: 'success', message: `User ${user.email} is now ${newStatus}.` });
+      setFeedback({
+        type: 'success',
+        message: t('admin.users.statusUpdated', {
+          email: user.email,
+          status: translateStatus(language, newStatus),
+        }),
+      });
       fetchUsers();
     } catch (e: any) {
-      setFeedback({ type: 'error', message: e?.message || 'Failed to update status.'});
+      setFeedback({ type: 'error', message: extractErrorMessage(e, t('admin.users.statusUpdateFail')) });
     }
   };
 
@@ -96,7 +105,7 @@ export function UserManagement() {
       await logActivity('users', 'edit', `Set delete permission to ${nextVal} for ${user.email}`, user.id);
       fetchUsers();
     } catch (e: any) {
-      setFeedback({ type: 'error', message: e?.message || 'Failed to update delete permission.'});
+      setFeedback({ type: 'error', message: extractErrorMessage(e, t('admin.users.deletePermFail')) });
     }
   };
 
@@ -108,7 +117,7 @@ export function UserManagement() {
       await logActivity('users', 'edit', `Updated assigned modules for ${user.email}: ${next.join(', ') || 'All'}`, user.id);
       fetchUsers();
     } catch (e: any) {
-      setFeedback({ type: 'error', message: e?.message || 'Failed to update assigned modules.'});
+      setFeedback({ type: 'error', message: extractErrorMessage(e, t('admin.users.modulesUpdateFail')) });
     }
   };
 
@@ -123,8 +132,8 @@ export function UserManagement() {
     if (!editUserTarget) return;
     setSavingUserProfile(true);
     try {
-      const cleanName = editDisplayName.trim();
-      const cleanAvatar = editAvatarUrl.trim();
+      const cleanName = editDisplayName.trim().slice(0, 150);
+      const cleanAvatar = editAvatarUrl.trim().slice(0, 2000);
       await updateDoc(doc(db, 'users', editUserTarget.id), {
         displayName: cleanName,
         avatarUrl: cleanAvatar,
@@ -135,11 +144,11 @@ export function UserManagement() {
         `Updated profile & avatar for ${editUserTarget.email}`,
         editUserTarget.id
       );
-      setFeedback({ type: 'success', message: `Profile updated for ${editUserTarget.email}.` });
+      setFeedback({ type: 'success', message: t('admin.users.profileUpdated', { email: editUserTarget.email }) });
       setEditUserTarget(null);
       await fetchUsers();
     } catch (e: any) {
-      setFeedback({ type: 'error', message: extractErrorMessage(e, 'Failed to update user profile.') });
+      setFeedback({ type: 'error', message: extractErrorMessage(e, t('admin.users.profileUpdateFail')) });
     } finally {
       setSavingUserProfile(false);
     }
@@ -159,12 +168,12 @@ export function UserManagement() {
       }
       setFeedback({
         type: 'success',
-        message: `User account "${deleteTarget.email}" permanently deleted. Historical audit logs have been preserved.`,
+        message: t('admin.users.deletedMsg', { email: deleteTarget.email }),
       });
       setDeleteTarget(null);
       await fetchUsers();
     } catch (e: any) {
-      const msg = extractErrorMessage(e, 'Failed to delete user record.');
+      const msg = extractErrorMessage(e, t('admin.users.deleteFail'));
       setFeedback({ type: 'error', message: msg });
       throw new Error(msg);
     }
@@ -176,7 +185,7 @@ export function UserManagement() {
     const skipped = selected.length - deletable.length;
 
     if (deletable.length === 0) {
-      const msg = 'Selected accounts are protected (self or last Super Admin) and cannot be deleted.';
+      const msg = t('admin.users.allProtectedErr');
       setFeedback({ type: 'error', message: msg });
       throw new Error(msg);
     }
@@ -189,15 +198,15 @@ export function UserManagement() {
     );
 
     const details = [...res.errors];
-    if (skipped > 0) details.push(`${skipped} protected account(s) skipped.`);
+    if (skipped > 0) details.push(t('admin.users.skippedProtected', { count: formatNumber(skipped) }));
 
     setFeedback({
       type: res.failed > 0 || skipped > 0 ? (res.succeeded > 0 ? 'warning': 'error') : 'success',
-      message: `Deleted ${res.succeeded} user account(s).${skipped > 0 ? ` ${skipped} protected account(s) skipped.` : ''}`,
+      message: `${t('admin.users.bulkDeletedMsg', { count: formatNumber(res.succeeded) })}${skipped > 0 ? ` ${t('admin.users.skippedProtected', { count: formatNumber(skipped) })}` : ''}`,
       details,
     });
     if (res.succeeded === 0 && res.failed > 0) {
-      throw new Error(res.errors[0] || 'Failed to delete selected user accounts.');
+      throw new Error(res.errors[0] || t('admin.users.bulkDeleteFail'));
     }
     setSelectedIds(new Set());
     for (const u of deletable) {
@@ -208,15 +217,15 @@ export function UserManagement() {
     await fetchUsers();
   };
 
-  if (loading) return <div className="p-20 text-center animate-pulse">Loading users...</div>;
+  if (loading) return <div className="p-20 text-center animate-pulse">{t('admin.users.loading')}</div>;
 
   const deletableUsers = users.filter(u => !getProtectionReason(u));
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">User Management</h1>
-        <p className="text-sm sm:text-base text-slate-500 mt-1">Manage roles, module permissions, and revoke user accounts. Historical audit logs are preserved on user deletion.</p>
+        <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">{t('admin.users.title')}</h1>
+        <p className="text-sm sm:text-base text-slate-500 mt-1">{t('admin.users.subtitle')}</p>
       </div>
 
       <ActionFeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
@@ -272,7 +281,7 @@ export function UserManagement() {
                       <p className="text-sm font-bold text-slate-900 truncate">{user.displayName}</p>
                     )}
                     <p className={cn("break-all", user.displayName ? "text-xs text-slate-500" : "text-sm font-bold text-slate-900")}>{user.email}</p>
-                    <p className="text-[10px] text-slate-400 font-mono break-all mt-0.5">UID: {user.id}</p>
+                    <p className="text-[10px] text-slate-400 font-mono break-all mt-0.5">{t('admin.users.uidPrefix', { id: user.id })}</p>
                   </div>
                 </div>
                 <span className={cn(
@@ -280,29 +289,29 @@ export function UserManagement() {
                   user.status === 'active' ? "bg-emerald-50 text-emerald-600" : "bg-red-50 text-red-600"
                 )}>
                   {user.status === 'active' ? <CheckCircle2 size={11} /> : <ShieldAlert size={11} />}
-                  {user.status}
+                  {translateStatus(language, user.status)}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 gap-3 pt-2 border-t border-slate-100">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Role</label>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">{t('admin.users.colRole')}</label>
                   <select
                     className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-[#083D91] focus:outline-none"
                     value={user.role}
                     disabled={user.email === 'emmanuelmuke58@gmail.com'}
                     onChange={(e) => updateRole(user.id, e.target.value)}
                   >
-                    <option value="super_admin">Super Admin</option>
-                    <option value="admin">Admin</option>
-                    <option value="editor">Editor</option>
-                    <option value="content_manager">Content Manager</option>
-                    <option value="user">User</option>
+                    <option value="super_admin">{translateRole(language, 'super_admin')}</option>
+                    <option value="admin">{translateRole(language, 'admin')}</option>
+                    <option value="editor">{translateRole(language, 'editor')}</option>
+                    <option value="content_manager">{translateRole(language, 'content_manager')}</option>
+                    <option value="user">{translateRole(language, 'user')}</option>
                   </select>
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Permissions & Modules</label>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">{t('admin.users.colPerms')}</label>
                   {(user.role === 'editor' || user.role === 'content_manager') ? (
                     <div className="space-y-2.5">
                       <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
@@ -312,7 +321,7 @@ export function UserManagement() {
                           onChange={() => toggleDeletePermission(user)}
                           className="w-4 h-4 rounded text-teal-600"
                         />
-                        Can Soft-Delete {user.role === 'editor' ? 'Own Content' : 'Assigned Modules'}
+                        {user.role === 'editor' ? t('admin.users.softDeleteOwn') : t('admin.users.softDeleteAssigned')}
                       </label>
                       {user.role === 'content_manager' && (
                         <div className="flex flex-wrap gap-1.5">
@@ -328,7 +337,7 @@ export function UserManagement() {
                                   active ? "bg-[#083D91] text-white" : "bg-slate-100 text-slate-500"
                                 )}
                               >
-                                {mod}
+                                {translateModuleLabel(language, mod)}
                               </button>
                             );
                           })}
@@ -337,7 +346,11 @@ export function UserManagement() {
                     </div>
                   ) : (
                     <p className="text-xs text-slate-400">
-                      {user.role === 'super_admin' ? 'Full Access (incl. Permanent Delete)' : user.role === 'admin' ? 'Soft Delete & Restore' : 'No Admin Access'}
+                      {user.role === 'super_admin'
+                        ? t('admin.users.fullAccess')
+                        : user.role === 'admin'
+                          ? t('admin.users.softRestoreAccess')
+                          : t('admin.users.noAdminAccess')}
                     </p>
                   )}
                 </div>
@@ -349,7 +362,7 @@ export function UserManagement() {
                   onClick={() => openEditProfile(user)}
                   className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 transition-all"
                 >
-                  <Edit size={14} /> Photo / Name
+                  <Edit size={14} /> {t('admin.users.editPhotoName')}
                 </button>
                 <button
                   onClick={() => toggleStatus(user)}
@@ -359,18 +372,18 @@ export function UserManagement() {
                   )}
                 >
                   {user.status === 'active' ? <ShieldAlert size={15} /> : <CheckCircle2 size={15} />}
-                  {user.status === 'active' ? 'Suspend' : 'Activate'}
+                  {user.status === 'active' ? t('admin.users.suspend') : t('admin.users.activate')}
                 </button>
                 {protection ? (
                   <span className="min-h-[40px] px-3 py-2 bg-slate-50 text-slate-400 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-not-allowed" title={protection}>
-                    <Lock size={14} /> Protected
+                    <Lock size={14} /> {t('admin.users.protected')}
                   </span>
                 ) : (
                   <button
                     onClick={() => setDeleteTarget(user)}
                     className="min-h-[40px] px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all"
                   >
-                    <Trash2 size={14} /> Delete
+                    <Trash2 size={14} /> {t('common.delete')}
                   </button>
                 )}
               </div>
@@ -378,7 +391,7 @@ export function UserManagement() {
           );
         })}
         {users.length === 0 && (
-          <div className="bg-white p-12 rounded-2xl border border-slate-100 text-center text-slate-400 italic">No users found.</div>
+          <div className="bg-white p-12 rounded-2xl border border-slate-100 text-center text-slate-400 italic">{t('admin.users.empty')}</div>
         )}
       </div>
 
@@ -388,11 +401,11 @@ export function UserManagement() {
           <thead>
             <tr className="bg-slate-50 border-b border-slate-100">
               <th className="w-10 px-5 py-4"></th>
-              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">User</th>
-              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Role</th>
-              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Delete Permission / Modules</th>
-              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Status</th>
-              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest text-right">Actions</th>
+              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.users.colUser')}</th>
+              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.users.colRole')}</th>
+              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.users.colPerms')}</th>
+              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.users.colStatus')}</th>
+              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest text-right">{t('admin.users.colActions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
@@ -435,7 +448,7 @@ export function UserManagement() {
                           <p className="text-sm font-bold text-slate-900 truncate">{user.displayName}</p>
                         )}
                         <p className={cn("break-all", user.displayName ? "text-xs text-slate-500" : "text-sm font-bold text-slate-900")}>{user.email}</p>
-                        <p className="text-[10px] text-slate-400 font-mono break-all">UID: {user.id}</p>
+                        <p className="text-[10px] text-slate-400 font-mono break-all">{t('admin.users.uidPrefix', { id: user.id })}</p>
                       </div>
                     </div>
                   </td>
@@ -445,11 +458,11 @@ export function UserManagement() {
                       disabled={user.email === 'emmanuelmuke58@gmail.com'}
                       onChange={(e) => updateRole(user.id, e.target.value)}
                     >
-                      <option value="super_admin">Super Admin</option>
-                      <option value="admin">Admin</option>
-                      <option value="editor">Editor</option>
-                      <option value="content_manager">Content Manager</option>
-                      <option value="user">User</option>
+                      <option value="super_admin">{translateRole(language, 'super_admin')}</option>
+                      <option value="admin">{translateRole(language, 'admin')}</option>
+                      <option value="editor">{translateRole(language, 'editor')}</option>
+                      <option value="content_manager">{translateRole(language, 'content_manager')}</option>
+                      <option value="user">{translateRole(language, 'user')}</option>
                     </select>
                   </td>
                   <td className="px-5 py-4">
@@ -460,7 +473,7 @@ export function UserManagement() {
                             type="checkbox" checked={allowDeleteFlag}
                             onChange={() => toggleDeletePermission(user)}
                             className="w-3.5 h-3.5 rounded text-teal-600"/>
-                          Can Soft-Delete {user.role === 'editor'? 'Own Content': 'Assigned Modules'}
+                          {user.role === 'editor' ? t('admin.users.softDeleteOwn') : t('admin.users.softDeleteAssigned')}
                         </label>
                         {user.role === 'content_manager'&& (
                           <div className="flex flex-wrap gap-1">
@@ -474,7 +487,7 @@ export function UserManagement() {
                                     "px-2 py-0.5 rounded text-[10px] font-bold transition-all",
                                     active ? "bg-[#083D91] text-white": "bg-slate-100 text-slate-500")}
                                 >
-                                  {mod}
+                                  {translateModuleLabel(language, mod)}
                                 </button>
                               );
                             })}
@@ -483,7 +496,11 @@ export function UserManagement() {
                       </div>
                     ) : (
                       <span className="text-xs text-slate-400">
-                        {user.role === 'super_admin'? 'Full Access (incl. Permanent Delete)': user.role === 'admin'? 'Soft Delete & Restore': 'No Admin Access'}
+                        {user.role === 'super_admin'
+                          ? t('admin.users.fullAccess')
+                          : user.role === 'admin'
+                            ? t('admin.users.softRestoreAccess')
+                            : t('admin.users.noAdminAccess')}
                       </span>
                     )}
                   </td>
@@ -492,7 +509,7 @@ export function UserManagement() {
                       "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider",
                       user.status === 'active'? "bg-emerald-50 text-emerald-600": "bg-red-50 text-red-600")}>
                       {user.status === 'active'? <CheckCircle2 size={12} /> : <ShieldAlert size={12} />}
-                      {user.status}
+                      {translateStatus(language, user.status)}
                     </span>
                   </td>
                   <td className="px-5 py-4 text-right">
@@ -501,7 +518,7 @@ export function UserManagement() {
                         type="button"
                         onClick={() => openEditProfile(user)}
                         className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-[#083D91] transition-all"
-                        title="Edit Photo & Display Name"
+                        title={t('admin.users.editProfileTooltip')}
                       >
                         <Edit size={16} />
                       </button>
@@ -510,19 +527,19 @@ export function UserManagement() {
                         className={cn(
                           "p-2 rounded-lg transition-all",
                           user.status === 'active'? "text-amber-500 hover:bg-amber-50": "text-emerald-500 hover:bg-emerald-50")}
-                        title={user.status === 'active'? 'Suspend': 'Activate'}
+                        title={user.status === 'active'? t('admin.users.suspend') : t('admin.users.activate')}
                       >
                         {user.status === 'active'? <ShieldAlert size={18} /> : <CheckCircle2 size={18} />}
                       </button>
                       {protection ? (
                         <span className="px-2.5 py-1.5 bg-slate-50 text-slate-400 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-not-allowed" title={protection}>
-                          <Lock size={13} /> Protected
+                          <Lock size={13} /> {t('admin.users.protected')}
                         </span>
                       ) : (
                         <button
                           onClick={() => setDeleteTarget(user)}
                           className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-all">
-                          <Trash2 size={14} /> Delete
+                          <Trash2 size={14} /> {t('common.delete')}
                         </button>
                       )}
                     </div>
@@ -533,7 +550,7 @@ export function UserManagement() {
           </tbody>
         </table>
         {users.length === 0 && (
-          <div className="p-20 text-center text-slate-400 italic">No users found.</div>
+          <div className="p-20 text-center text-slate-400 italic">{t('admin.users.empty')}</div>
         )}
       </div>
 
@@ -541,8 +558,11 @@ export function UserManagement() {
         isOpen={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleConfirmDelete}
-        title="Delete User Account?" itemName={deleteTarget?.email}
-        description="Immediate security revocation: deleting this account revokes all Admin Dashboard access immediately while preserving historical audit logs." confirmLabel="Delete User"isPermanent
+        title={t('admin.users.modalDeleteTitle')}
+        itemName={deleteTarget?.email}
+        description={t('admin.users.modalDeleteDesc')}
+        confirmLabel={t('admin.users.modalDeleteBtn')}
+        isPermanent
         requireTypeDelete
       />
 
@@ -550,8 +570,10 @@ export function UserManagement() {
         isOpen={bulkDeleteOpen}
         onClose={() => setBulkDeleteOpen(false)}
         onConfirm={handleBulkDelete}
-        title={`Delete ${selectedIds.size} Selected User Accounts?`}
-        description="All selected accounts will have their access permanently revoked. Your own account and the last Super Admin are automatically protected." confirmLabel="Delete Users"isPermanent
+        title={t('admin.users.modalBulkDeleteTitle', { count: formatNumber(selectedIds.size) })}
+        description={t('admin.users.modalBulkDeleteDesc')}
+        confirmLabel={t('admin.users.modalBulkDeleteBtn')}
+        isPermanent
         requireTypeDelete
       />
 
@@ -560,7 +582,7 @@ export function UserManagement() {
           <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 max-h-[90vh] flex flex-col">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
-                <h3 className="text-lg font-bold text-[#102B4E]">Edit User Profile & Avatar</h3>
+                <h3 className="text-lg font-bold text-[#102B4E]">{t('admin.users.editModalTitle')}</h3>
                 <p className="text-xs text-slate-400">{editUserTarget.email}</p>
               </div>
               <button
@@ -573,25 +595,25 @@ export function UserManagement() {
             </div>
             <form onSubmit={handleSaveUserProfile} className="p-6 space-y-5 overflow-y-auto">
               <ImageUploadField
-                label="User Profile Photo"
+                label={t('admin.users.photoLabel')}
                 kind="avatar"
                 aspectHint="1:1"
                 cameraFacing="user"
                 registerMedia={false}
                 value={editAvatarUrl}
                 onChange={(url) => setEditAvatarUrl(url)}
-                helperText="Upload from device or camera and crop to a circular avatar."
+                helperText={t('admin.users.photoHelper')}
               />
 
               <div className="space-y-1.5">
                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">
-                  Display Name
+                  {t('admin.users.displayNameLabel')}
                 </label>
                 <input
                   type="text"
                   value={editDisplayName}
                   onChange={(e) => setEditDisplayName(e.target.value)}
-                  placeholder="Full name or editorial byline"
+                  placeholder={t('admin.users.displayNamePlaceholder')}
                   className="w-full min-h-[44px] px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500"
                 />
               </div>
@@ -602,14 +624,14 @@ export function UserManagement() {
                   onClick={() => setEditUserTarget(null)}
                   className="min-h-[42px] px-4 py-2 text-xs font-bold text-slate-500 hover:text-slate-700"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={savingUserProfile}
                   className="min-h-[42px] px-6 py-2 bg-[#083D91] hover:bg-[#07366D] text-white text-xs font-bold rounded-xl shadow-md disabled:opacity-50"
                 >
-                  {savingUserProfile ? 'Saving...' : 'Save Profile'}
+                  {savingUserProfile ? t('common.saving') : t('admin.users.saveProfile')}
                 </button>
               </div>
             </form>

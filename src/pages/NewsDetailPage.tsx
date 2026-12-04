@@ -34,6 +34,7 @@ import {
 import { STATIC_ASSETS, resolveAssetUrl } from '../lib/assets';
 import { useLanguage } from '../lib/LanguageContext';
 import { useSettings } from '../lib/SettingsContext';
+import { localizeDefaultSettingText, translateCategory, translateSubCategory } from '../lib/i18n';
 
 function AuthorAvatar({
   src,
@@ -44,6 +45,7 @@ function AuthorAvatar({
   name?: string;
   className: string;
 }) {
+  const { t } = useLanguage();
   const [failed, setFailed] = React.useState(false);
   React.useEffect(() => {
     setFailed(false);
@@ -53,7 +55,7 @@ function AuthorAvatar({
     return (
       <img
         src={src}
-        alt={name || 'Author'}
+        alt={name || t('news.editorialTeam')}
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
         className={cn(className, 'object-cover border border-slate-200')}
@@ -74,14 +76,16 @@ function AuthorAvatar({
 }
 
 function SidebarAdItem({ ad }: { ad: ArticleAdBanner }) {
-  const label = ad.label?.trim() || 'Kwamamaza';
+  const { language } = useLanguage();
+  const label = localizeDefaultSettingText(language, ad.label, 'news.sponsoredLabel');
+  const localizedTitle = ad.title ? localizeDefaultSettingText(language, ad.title) : '';
   const trimmedLink = (ad.linkUrl || '').trim();
   const isInternal = trimmedLink.startsWith('/');
 
   const imageElement = (
     <img
       src={ad.imageUrl}
-      alt={ad.title || label}
+      alt={localizedTitle || label}
       loading="lazy"
       referrerPolicy="no-referrer"
       className="w-full h-auto object-contain block"
@@ -98,7 +102,7 @@ function SidebarAdItem({ ad }: { ad: ArticleAdBanner }) {
           isInternal ? (
             <NavLink
               to={trimmedLink}
-              aria-label={ad.title || label}
+              aria-label={localizedTitle || label}
               className="block w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#083D91]"
             >
               {imageElement}
@@ -108,7 +112,7 @@ function SidebarAdItem({ ad }: { ad: ArticleAdBanner }) {
               href={trimmedLink}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={ad.title || label}
+              aria-label={localizedTitle || label}
               className="block w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#083D91]"
             >
               {imageElement}
@@ -124,7 +128,7 @@ function SidebarAdItem({ ad }: { ad: ArticleAdBanner }) {
 
 export function NewsDetailPage() {
   const { slug } = useParams();
-  const { t, language } = useLanguage();
+  const { t, language, formatDate, formatNumber } = useLanguage();
   const { settings } = useSettings();
 
   const [article, setArticle] = React.useState<NewsItem | null>(null);
@@ -148,6 +152,7 @@ export function NewsDetailPage() {
   } | null>(null);
 
   const proseContainerRef = React.useRef<HTMLDivElement>(null);
+  const persistedNewsIdsRef = React.useRef<Set<string>>(new Set());
 
   React.useEffect(() => {
     const handleScroll = () => {
@@ -187,6 +192,7 @@ export function NewsDetailPage() {
       const now = new Date();
       const q = query(collection(db, 'news'), where('status', '==', 'published'));
       const snap = await getDocs(q);
+      persistedNewsIdsRef.current = new Set(snap.docs.map((d) => d.id));
       const allPublished = snap.docs
         .map((d) => ({ id: d.id, ...d.data() } as NewsItem))
         .filter((n) => isNewsPubliclyVisible(n, now))
@@ -197,10 +203,12 @@ export function NewsDetailPage() {
         setArticle(data);
         fetchComments(data.id);
 
-        // Increment views safely
-        updateDoc(doc(db, 'news', data.id), {
-          views: increment(1),
-        }).catch((err) => console.warn('View increment skipped:', err));
+        // Increment views safely only for persisted Firestore articles
+        if (persistedNewsIdsRef.current.has(data.id)) {
+          updateDoc(doc(db, 'news', data.id), {
+            views: increment(1),
+          }).catch((err) => console.warn('View increment skipped:', err));
+        }
 
         // Log analytics
         addDoc(collection(db, 'analytics'), {
@@ -409,10 +417,7 @@ export function NewsDetailPage() {
     if (cleanName.length < 1 || cleanName.length > 80) {
       setCommentStatus({
         type: 'error',
-        message:
-          language === 'Kinyarwanda'
-            ? 'Andika izina ryawe (hagati y’inyuguti 1 na 80).'
-            : 'Please enter your name (1 to 80 characters).',
+        message: t('news.commentNameErr'),
       });
       return;
     }
@@ -420,10 +425,7 @@ export function NewsDetailPage() {
     if (cleanContent.length < 2 || cleanContent.length > 2000) {
       setCommentStatus({
         type: 'error',
-        message:
-          language === 'Kinyarwanda'
-            ? 'Igitekerezo kigomba kugira nibura inyuguti 2.'
-            : 'Please write a comment (2 to 2,000 characters).',
+        message: t('news.commentBodyErr'),
       });
       return;
     }
@@ -446,10 +448,7 @@ export function NewsDetailPage() {
       setCommentText('');
       setCommentStatus({
         type: 'success',
-        message:
-          language === 'Kinyarwanda'
-            ? 'Igitekerezo cyawe cyoherejwe neza.'
-            : 'Your comment has been published.',
+        message: t('news.commentSuccess'),
       });
     } catch (err) {
       try {
@@ -457,10 +456,7 @@ export function NewsDetailPage() {
       } catch {
         setCommentStatus({
           type: 'error',
-          message:
-            language === 'Kinyarwanda'
-              ? 'Ntibyakunze kohereza igitekerezo. Ongera ugerageze.'
-              : 'Failed to submit comment. Please try again.',
+          message: t('news.commentFail'),
         });
       }
     } finally {
@@ -521,7 +517,7 @@ export function NewsDetailPage() {
     return (
       <div className="bg-white min-h-[70vh] flex items-center justify-center px-4 py-16">
         <div className="max-w-lg w-full bg-white rounded-xl border border-slate-200 p-8 sm:p-10 text-center">
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E] mb-3">
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#222c9c] mb-3">
             {t('news.notFoundTitle')}
           </h1>
           <p className="text-sm sm:text-base text-slate-600 mb-6">{t('news.notFoundDesc')}</p>
@@ -540,7 +536,10 @@ export function NewsDetailPage() {
   const resolvedHeroImg = resolveAssetUrl(article.imageUrl, STATIC_ASSETS.rwandaNewsKagame);
   const categorySlug = (article.category || 'news').toLowerCase().replace(/\s+/g, '-');
   const introText = (article.summary || article.subtitle || '').trim();
-  const formattedPubDate = safeFormatDate(article.publishedAt, 'MMM d, yyyy · HH:mm');
+  const formattedPubTime = safeFormatDate(article.publishedAt, 'HH:mm', '');
+  const formattedPubDate = article.publishedAt
+    ? `${formatDate(article.publishedAt, 'medium')}${formattedPubTime ? ` · ${formattedPubTime}` : ''}`
+    : '';
 
   return (
     <div className="bg-white min-h-screen relative pb-14">
@@ -562,7 +561,7 @@ export function NewsDetailPage() {
           <article className="min-w-0 w-full lg:col-start-1">
             {/* Breadcrumb Navigation */}
             <nav
-              aria-label="Breadcrumb"
+              aria-label={t('nav.breadcrumb')}
               className="flex items-center gap-1.5 text-xs font-medium text-slate-500 mb-3 overflow-x-auto whitespace-nowrap scrollbar-hide no-print"
             >
               <NavLink to="/" className="hover:text-[#083D91] transition-colors shrink-0">
@@ -579,7 +578,7 @@ export function NewsDetailPage() {
                     to={`/news/category/${categorySlug}`}
                     className="hover:text-[#083D91] transition-colors shrink-0"
                   >
-                    {article.category}
+                    {translateSubCategory(language, article.category) || translateCategory(language, article.category)}
                   </NavLink>
                 </>
               )}
@@ -589,7 +588,7 @@ export function NewsDetailPage() {
 
             {/* 1. Article Title */}
             <header>
-              <h1 className="text-[22px] leading-[1.28] sm:text-[26px] sm:leading-[1.24] lg:text-[30px] lg:leading-[1.22] font-bold text-[#1A1A1A] tracking-tight break-words">
+              <h1 className="text-[22px] leading-[1.28] sm:text-[26px] sm:leading-[1.24] lg:text-[30px] lg:leading-[1.22] font-bold text-[#222c9c] tracking-tight break-words">
                 {article.headline}
               </h1>
 
@@ -602,12 +601,12 @@ export function NewsDetailPage() {
                     className="w-9 h-9 sm:w-10 sm:h-10 rounded-full text-xs sm:text-sm shrink-0"
                   />
                   <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
-                    <span className="text-slate-600 font-normal">Yanditswe na:</span>
+                    <span className="text-slate-600 font-normal">{t('news.by')}:</span>
                     <NavLink
                       to={`/news?author=${encodeURIComponent(article.author || 'Admin')}`}
                       className="text-[#083D91] hover:text-[#14B8A6] hover:underline font-medium truncate max-w-[200px] sm:max-w-none transition-colors"
                     >
-                      {article.author || 'Editorial Team'}
+                      {article.author || t('news.editorialTeam')}
                     </NavLink>
                   </div>
                 </div>
@@ -624,11 +623,11 @@ export function NewsDetailPage() {
 
                 <a
                   href="#article-comments"
-                  aria-label={`${comments.length} comments`}
+                  aria-label={t('news.commentsTitle', { count: formatNumber(comments.length) })}
                   className="ml-auto inline-flex items-center gap-1.5 text-[12px] sm:text-[13px] text-slate-500 hover:text-[#083D91] font-medium tabular-nums shrink-0 transition-colors"
                 >
                   <MessageSquare size={14} className="text-slate-400 shrink-0" aria-hidden="true" />
-                  <span>{comments.length}</span>
+                  <span>{formatNumber(comments.length)}</span>
                 </a>
               </div>
             </header>
@@ -647,7 +646,7 @@ export function NewsDetailPage() {
                   href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="Share on Facebook"
+                  aria-label={t('news.shareOn', { platform: 'Facebook' })}
                   className="w-9 h-9 rounded-[4px] bg-[#3B5998] hover:opacity-90 text-white flex items-center justify-center transition-opacity shrink-0"
                 >
                   <Facebook size={16} />
@@ -656,7 +655,7 @@ export function NewsDetailPage() {
                   href={`https://twitter.com/intent/tweet?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(article.headline)}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="Share on X"
+                  aria-label={t('news.shareOn', { platform: 'X' })}
                   className="w-9 h-9 rounded-[4px] bg-[#1DA1F2] hover:opacity-90 text-white flex items-center justify-center transition-opacity shrink-0"
                 >
                   <X size={15} />
@@ -665,7 +664,7 @@ export function NewsDetailPage() {
                   href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="Share on LinkedIn"
+                  aria-label={t('news.shareOn', { platform: 'LinkedIn' })}
                   className="w-9 h-9 rounded-[4px] bg-[#0077B5] hover:opacity-90 text-white flex items-center justify-center transition-opacity shrink-0"
                 >
                   <Linkedin size={16} />
@@ -674,7 +673,7 @@ export function NewsDetailPage() {
                   href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`${article.headline} — ${shareUrl}`)}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="Share on WhatsApp"
+                  aria-label={t('news.shareOn', { platform: 'WhatsApp' })}
                   className="w-9 h-9 rounded-[4px] bg-[#25D366] hover:opacity-90 text-white flex items-center justify-center transition-opacity shrink-0"
                 >
                   <WhatsApp size={16} />
@@ -683,7 +682,7 @@ export function NewsDetailPage() {
                   href={`https://pinterest.com/pin/create/button/?url=${encodeURIComponent(shareUrl)}&media=${encodeURIComponent(resolvedHeroImg)}&description=${encodeURIComponent(article.headline)}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="Share on Pinterest"
+                  aria-label={t('news.shareOn', { platform: 'Pinterest' })}
                   className="w-9 h-9 rounded-[4px] bg-[#CB2027] hover:opacity-90 text-white flex items-center justify-center transition-opacity shrink-0"
                 >
                   <Pinterest size={16} />
@@ -696,7 +695,7 @@ export function NewsDetailPage() {
                   type="button"
                   onClick={() => setZoomedImage(resolvedHeroImg)}
                   className="w-full block rounded-[4px] overflow-hidden border border-slate-200/80 bg-slate-50 cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-[#083D91]"
-                  aria-label="Expand featured image"
+                  aria-label={t('news.expandImage')}
                 >
                   <img
                     src={resolvedHeroImg}
@@ -800,7 +799,7 @@ export function NewsDetailPage() {
             {/* Previous & Next Article Navigation */}
             {(prevArticle || nextArticle) && (
               <nav
-                aria-label="Adjacent articles"
+                aria-label={t('news.adjacentAria')}
                 className="mt-8 pt-6 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4 no-print"
               >
                 {prevArticle ? (
@@ -822,7 +821,7 @@ export function NewsDetailPage() {
                         <ChevronLeft size={13} />
                         {t('news.prevArticle')}
                       </span>
-                      <p className="text-sm font-bold text-[#102B4E] group-hover:text-[#083D91] line-clamp-2 leading-snug mt-0.5">
+                      <p className="text-sm font-bold text-[#222c9c] group-hover:text-[#182075] line-clamp-2 leading-snug mt-0.5">
                         {prevArticle.headline}
                       </p>
                     </div>
@@ -841,7 +840,7 @@ export function NewsDetailPage() {
                         {t('news.nextArticle')}
                         <ArrowRight size={13} />
                       </span>
-                      <p className="text-sm font-bold text-[#102B4E] group-hover:text-[#083D91] line-clamp-2 leading-snug mt-0.5">
+                      <p className="text-sm font-bold text-[#222c9c] group-hover:text-[#182075] line-clamp-2 leading-snug mt-0.5">
                         {nextArticle.headline}
                       </p>
                     </div>
@@ -864,15 +863,13 @@ export function NewsDetailPage() {
             {/* Comments Section */}
             <section
               id="article-comments"
-              aria-label="Article comments"
+              aria-label={t('news.commentsAria')}
               className="mt-10 pt-8 border-t border-slate-200 space-y-6 no-print"
             >
               <div className="flex items-center justify-between gap-3">
-                <h2 className="text-lg sm:text-xl font-bold text-[#102B4E] flex items-center gap-2">
+                <h2 className="text-lg sm:text-xl font-bold text-[#222c9c] flex items-center gap-2">
                   <MessageSquare size={19} className="text-[#083D91]" />
-                  <span>
-                    {language === 'Kinyarwanda' ? 'Ibitekerezo' : 'Comments'} ({comments.length})
-                  </span>
+                  <span>{t('news.commentsTitle', { count: formatNumber(comments.length) })}</span>
                 </h2>
               </div>
 
@@ -882,7 +879,7 @@ export function NewsDetailPage() {
                     htmlFor="comment-author-name"
                     className="block text-xs font-semibold text-slate-600 mb-1"
                   >
-                    {language === 'Kinyarwanda' ? 'Izina ryawe' : 'Your Name'}
+                    {t('news.commentYourName')}
                   </label>
                   <input
                     id="comment-author-name"
@@ -891,7 +888,7 @@ export function NewsDetailPage() {
                     maxLength={80}
                     value={commentAuthor}
                     onChange={(e) => setCommentAuthor(e.target.value)}
-                    placeholder={language === 'Kinyarwanda' ? 'Andika izina ryawe...' : 'Enter your name...'}
+                    placeholder={t('news.commentNamePlaceholder')}
                     className="w-full sm:max-w-sm px-3.5 py-2 bg-white border border-slate-200 rounded-lg text-sm text-[#102B4E] focus:outline-none focus:border-[#083D91]"
                   />
                 </div>
@@ -900,7 +897,7 @@ export function NewsDetailPage() {
                     htmlFor="comment-body-input"
                     className="block text-xs font-semibold text-slate-600 mb-1"
                   >
-                    {language === 'Kinyarwanda' ? 'Igitekerezo cyawe' : 'Your Comment'}
+                    {t('news.commentYourComment')}
                   </label>
                   <textarea
                     id="comment-body-input"
@@ -909,11 +906,7 @@ export function NewsDetailPage() {
                     rows={3}
                     value={commentText}
                     onChange={(e) => setCommentText(e.target.value)}
-                    placeholder={
-                      language === 'Kinyarwanda'
-                        ? 'Tanga igitekerezo kuri iyi nkuru...'
-                        : 'Share your thoughts on this article...'
-                    }
+                    placeholder={t('news.commentBodyPlaceholder')}
                     className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-[#102B4E] focus:outline-none focus:border-[#083D91] resize-y"
                   />
                 </div>
@@ -937,13 +930,7 @@ export function NewsDetailPage() {
                   >
                     <Send size={14} />
                     <span>
-                      {commentSubmitting
-                        ? language === 'Kinyarwanda'
-                          ? 'Kohereza...'
-                          : 'Posting...'
-                        : language === 'Kinyarwanda'
-                          ? 'Ohereza Igitekerezo'
-                          : 'Post Comment'}
+                      {commentSubmitting ? t('news.commentPosting') : t('news.commentPost')}
                     </span>
                   </button>
                 </div>
@@ -951,33 +938,33 @@ export function NewsDetailPage() {
 
               {comments.length > 0 ? (
                 <div className="divide-y divide-slate-200/80">
-                  {comments.map((comment) => (
-                    <div key={comment.id} className="py-4 first:pt-0">
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-8 h-8 rounded-full bg-[#083D91]/10 text-[#083D91] font-bold text-xs flex items-center justify-center shrink-0">
-                            {comment.authorName.charAt(0).toUpperCase()}
+                  {comments.map((comment) => {
+                    const commentTime = safeFormatDate(comment.createdAt, 'HH:mm', '');
+                    return (
+                      <div key={comment.id} className="py-4 first:pt-0">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-8 h-8 rounded-full bg-[#083D91]/10 text-[#083D91] font-bold text-xs flex items-center justify-center shrink-0">
+                              {comment.authorName.charAt(0).toUpperCase()}
+                            </div>
+                            <span className="text-sm font-bold text-[#102B4E] truncate">
+                              {comment.authorName}
+                            </span>
                           </div>
-                          <span className="text-sm font-bold text-[#102B4E] truncate">
-                            {comment.authorName}
-                          </span>
+                          <time className="text-xs text-slate-400 tabular-nums shrink-0">
+                            {formatDate(comment.createdAt, 'medium')}
+                            {commentTime ? ` · ${commentTime}` : ''}
+                          </time>
                         </div>
-                        <time className="text-xs text-slate-400 tabular-nums shrink-0">
-                          {safeFormatDate(comment.createdAt, 'MMM d, yyyy · HH:mm')}
-                        </time>
+                        <p className="text-sm text-slate-700 leading-relaxed pl-[42px] whitespace-pre-line break-words">
+                          {comment.content}
+                        </p>
                       </div>
-                      <p className="text-sm text-slate-700 leading-relaxed pl-[42px] whitespace-pre-line break-words">
-                        {comment.content}
-                      </p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
-                <p className="text-sm text-slate-500">
-                  {language === 'Kinyarwanda'
-                    ? 'Nta gitekerezo kiratangwa kuri iyi nkuru. Ba uwa mbere gutanga igitekerezo.'
-                    : 'No comments yet. Be the first to share your thoughts.'}
-                </p>
+                <p className="text-sm text-slate-500">{t('news.commentEmpty')}</p>
               )}
             </section>
           </article>
@@ -986,7 +973,7 @@ export function NewsDetailPage() {
               - Desktop (lg+): Sticky/vertical right column (~18%) alongside article
               - Mobile (< lg): Displays cleanly below article content */}
           <aside
-            aria-label="Advertisements"
+            aria-label={t('news.adsAria')}
             className="w-full min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:border-l lg:border-slate-200/80 lg:pl-6 pt-6 lg:pt-0 border-t lg:border-t-0 border-slate-200 no-print"
           >
             {activeSidebarAds.length > 0 ? (
@@ -1004,7 +991,7 @@ export function NewsDetailPage() {
             className="min-w-0 w-full lg:col-start-1 mt-4 pt-8 border-t border-slate-200 space-y-5 no-print"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-xl sm:text-2xl font-bold text-[#102B4E]">
+              <h2 className="text-xl sm:text-2xl font-bold text-[#222c9c]">
                 {relatedMode === 'related' ? t('news.relatedTitle') : t('news.latestTitle')}
               </h2>
               <NavLink
@@ -1038,13 +1025,16 @@ export function NewsDetailPage() {
                     </div>
                     <div className="p-3.5 flex flex-col flex-1 min-w-0">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-[#14B8A6] mb-1 truncate">
-                        {item.category}
+                        {item.category
+                          ? translateSubCategory(language, item.category) ||
+                            translateCategory(language, item.category)
+                          : t('category.news')}
                       </span>
-                      <h3 className="text-[15px] font-bold text-[#102B4E] group-hover:text-[#083D91] transition-colors leading-snug break-words">
+                      <h3 className="text-[15px] font-bold text-[#222c9c] group-hover:text-[#182075] transition-colors leading-snug break-words">
                         {item.headline}
                       </h3>
                       <span className="mt-auto pt-2.5 text-xs text-slate-400 font-medium tabular-nums">
-                        {safeFormatDate(item.publishedAt, 'MMM d, yyyy')}
+                        {formatDate(item.publishedAt, 'medium')}
                       </span>
                     </div>
                   </NavLink>
@@ -1062,14 +1052,14 @@ export function NewsDetailPage() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Expanded article image"
+          aria-label={t('news.expandedImgAria')}
           onClick={() => setZoomedImage(null)}
           className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4 cursor-zoom-out"
         >
           <button
             type="button"
             onClick={() => setZoomedImage(null)}
-            aria-label="Close image preview"
+            aria-label={t('news.closeImage')}
             className="absolute top-4 right-4 min-h-[44px] min-w-[44px] flex items-center justify-center bg-white/15 hover:bg-white/25 text-white rounded-full transition-colors cursor-pointer"
           >
             <CloseIcon size={22} />

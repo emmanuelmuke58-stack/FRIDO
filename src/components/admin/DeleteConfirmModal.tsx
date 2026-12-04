@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Trash2, AlertTriangle, X, ShieldAlert, AlertCircle } from 'lucide-react';
 import { cn, extractErrorMessage } from '../../lib/utils';
+import { useLanguage } from '../../lib/LanguageContext';
 
 interface DeleteConfirmModalProps {
   isOpen: boolean;
@@ -26,7 +27,7 @@ export function DeleteConfirmModal({
   title,
   description,
   itemName,
-  confirmLabel = 'Delete',
+  confirmLabel,
   isPermanent = false,
   allowPermanentOption = false,
   requireTypeDelete = false,
@@ -35,6 +36,7 @@ export function DeleteConfirmModal({
   extraContent,
   disableConfirm = false,
 }: DeleteConfirmModalProps) {
+  const { t } = useLanguage();
   const [typedText, setTypedText] = useState('');
   const [reason, setReason] = useState('');
   const [permanentChosen, setPermanentChosen] = useState(false);
@@ -59,6 +61,10 @@ export function DeleteConfirmModal({
   const isReasonValid = !reasonRequired || reason.trim().length > 0;
   const canConfirm = isTypeValid && isReasonValid && !disableConfirm && !submitting;
 
+  const resolvedConfirmLabel = confirmLabel || t('common.delete');
+  const typeDeletePrompt = t('admin.deleteModal.typeDeleteLabel', { token: 'DELETE' });
+  const typeDeleteParts = typeDeletePrompt.split('DELETE');
+
   const handleConfirm = async () => {
     if (!canConfirm) return;
     setSubmitting(true);
@@ -67,7 +73,7 @@ export function DeleteConfirmModal({
       await onConfirm(reason.trim() || undefined, effectivePermanent);
       onClose();
     } catch (err) {
-      setErrorMsg(extractErrorMessage(err, 'Unable to delete record. Please verify permissions and try again.'));
+      setErrorMsg(extractErrorMessage(err, t('admin.deleteModal.errorFallback')));
     } finally {
       setSubmitting(false);
     }
@@ -91,6 +97,7 @@ export function DeleteConfirmModal({
           <button
             type="button" onClick={onClose}
             disabled={submitting}
+            aria-label={t('common.close')}
             className="min-w-[36px] min-h-[36px] p-1.5 text-slate-400 hover:text-slate-600 rounded-lg transition-colors flex items-center justify-center flex-shrink-0">
             <X size={20} />
           </button>
@@ -117,9 +124,9 @@ export function DeleteConfirmModal({
                 }}
                 className="w-4 h-4 mt-0.5 rounded border-slate-300 text-red-600 focus:ring-red-500"/>
               <div className="text-xs">
-                <p className="font-bold text-[#102B4E]">Permanently delete immediately (bypass Trash)</p>
+                <p className="font-bold text-[#102B4E]">{t('admin.deleteModal.alsoPermanent')}</p>
                 <p className="text-slate-500 mt-0.5">
-                  Leave unchecked to safely move to Trash / Recycle Bin where it can be inspected or restored.
+                  {t('admin.deleteModal.alsoPermanentHint')}
                 </p>
               </div>
             </label>
@@ -129,7 +136,7 @@ export function DeleteConfirmModal({
             <div className="p-3.5 bg-red-50 border border-red-200 rounded-2xl flex items-start gap-3 text-xs text-red-700 font-medium">
               <AlertTriangle size={18} className="flex-shrink-0 text-red-600 mt-0.5"/>
               <span>
-                <strong>Permanent Deletion:</strong> This record will be permanently removed from the database. Recovery is unavailable.
+                <strong>{t('admin.deleteModal.permanentBadge')}</strong> {t('admin.deleteModal.permanentWarning')}
               </span>
             </div>
           )}
@@ -139,19 +146,31 @@ export function DeleteConfirmModal({
           {showReasonInput && (
             <div className="space-y-1.5">
               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">
-                Deletion Reason {reasonRequired ? '(Required)': '(Optional for Audit Log)'}
+                {t('admin.deleteModal.reasonLabel')}{' '}
+                {reasonRequired
+                  ? t('admin.deleteModal.reasonRequiredBadge')
+                  : t('admin.deleteModal.reasonOptionalBadge')}
               </label>
               <input
                 type="text" value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="e.g., Duplicate listing, expired, policy update..." className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-red-400"/>
+                placeholder={t('admin.deleteModal.reasonPlaceholder')}
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-red-400"/>
             </div>
           )}
 
           {effectiveRequireTypeDelete && (
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700 block">
-                Type <span className="font-mono text-red-600 bg-red-50 px-1.5 py-0.5 rounded">DELETE</span> to confirm
+                {typeDeleteParts.length > 1 ? (
+                  <>
+                    {typeDeleteParts[0]}
+                    <span className="font-mono text-red-600 bg-red-50 px-1.5 py-0.5 rounded">DELETE</span>
+                    {typeDeleteParts[1]}
+                  </>
+                ) : (
+                  typeDeletePrompt
+                )}
               </label>
               <input
                 type="text" value={typedText}
@@ -166,7 +185,7 @@ export function DeleteConfirmModal({
             type="button" onClick={onClose}
             disabled={submitting}
             className="min-h-[44px] px-5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100 transition-all">
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="button" onClick={handleConfirm}
@@ -181,7 +200,7 @@ export function DeleteConfirmModal({
             ) : (
               <Trash2 size={16} />
             )}
-            {permanentChosen ? 'Permanently Delete': confirmLabel}
+            {permanentChosen ? t('common.permanentDelete') : resolvedConfirmLabel}
           </button>
         </div>
       </div>

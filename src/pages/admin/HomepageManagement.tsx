@@ -43,11 +43,14 @@ import { cn, extractErrorMessage, safeFormatDate } from '../../lib/utils';
 import { ImageUploadField } from '../../components/admin/ImageUploadField';
 import { DeleteConfirmModal } from '../../components/admin/DeleteConfirmModal';
 import { ActionFeedbackBanner, FeedbackState } from '../../components/admin/BulkActionBar';
+import { useLanguage } from '../../lib/LanguageContext';
+import { translateCategory, translateSubCategory, translateStatus, translateModuleLabel } from '../../lib/i18n';
 
 type TabKey = 'slides'| 'sections'| 'featured'| 'banners';
 
 export function HomepageManagement() {
   const { settings, updateSettings } = useSettings();
+  const { t, language, formatDate, formatNumber } = useLanguage();
   const [formData, setFormData] = useState<WebsiteSettings>(settings);
   const [activeTab, setActiveTab] = useState<TabKey>('slides');
   const [saving, setSaving] = useState(false);
@@ -112,7 +115,7 @@ export function HomepageManagement() {
       await logActivity('settings', 'edit', logMsg);
       setFeedback({ type: 'success', message: successMsg });
     } catch (e: any) {
-      setFeedback({ type: 'error', message: extractErrorMessage(e, 'Failed to save homepage settings.') });
+      setFeedback({ type: 'error', message: extractErrorMessage(e, t('admin.homepage.saveErr')) });
     } finally {
       setSaving(false);
     }
@@ -125,10 +128,10 @@ export function HomepageManagement() {
     setEditingSlideIdx(null);
     setSlideDraft({
       id: `slide-${Date.now()}`,
-      category: 'RWANDA OPPORTUNITIES',
+      category: t('admin.homepage.defaultKicker'),
       title: '',
       description: '',
-      buttonText: 'Explore Opportunities',
+      buttonText: t('admin.homepage.exploreOppDefault'),
       link: '/opportunities',
       secondaryButtonText: '',
       secondaryLink: '',
@@ -157,7 +160,7 @@ export function HomepageManagement() {
           category: item.category || 'News',
           title: item.headline,
           description: item.summary || item.subtitle || '',
-          buttonText: 'Read Article',
+          buttonText: t('admin.homepage.readArticleDefault'),
           link: `/news/${item.slug}`,
           image: item.imageUrl || slideDraft.image,
           publishedAt: item.publishedAt,
@@ -172,8 +175,12 @@ export function HomepageManagement() {
           featuredId: opp.id,
           category: `${opp.category}${opp.subCategory ? ` · ${opp.subCategory}` : ''}`,
           title: opp.title,
-          description: `${opp.organization} — ${opp.location}. Deadline: ${safeFormatDate(opp.deadline, 'MMM dd, yyyy')}.`,
-          buttonText: 'View Opportunity',
+          description: t('admin.homepage.oppDeadlineDesc', {
+            org: opp.organization,
+            location: opp.location || t('common.rwanda'),
+            date: formatDate(opp.deadline, 'medium'),
+          }),
+          buttonText: t('admin.homepage.viewOppDefault'),
           link: getOpportunityRoutePath(opp),
           publishedAt: opp.createdAt,
         });
@@ -183,7 +190,7 @@ export function HomepageManagement() {
 
   const saveSlideDraft = async () => {
     if (!slideDraft || !slideDraft.title.trim()) {
-      setFeedback({ type: 'error', message: 'Slide title is required.'});
+      setFeedback({ type: 'error', message: t('admin.homepage.slideTitleReq') });
       return;
     }
     const updatedSlides = [...slides];
@@ -200,7 +207,8 @@ export function HomepageManagement() {
     await persistSettings(
       next,
       `Saved hero slide: ${slideDraft.title}`,
-      'Hero slide saved and published to homepage.');
+      t('admin.homepage.slideSavedMsg')
+    );
   };
 
   const moveSlide = async (idx: number, delta: -1 | 1) => {
@@ -212,7 +220,7 @@ export function HomepageManagement() {
     const reordered = copy.map((s, i) => ({ ...s, order: i + 1 }));
     const next = { ...formData, heroSlides: reordered };
     setFormData(next);
-    await persistSettings(next, 'Reordered homepage hero slides', 'Hero slide order updated.');
+    await persistSettings(next, 'Reordered homepage hero slides', t('admin.homepage.slideOrderMsg'));
   };
 
   const toggleSlideStatus = async (idx: number) => {
@@ -224,8 +232,11 @@ export function HomepageManagement() {
     setFormData(next);
     await persistSettings(
       next,
-      `Set hero slide "${cur.title}"to ${nextStatus}`,
-      `Slide "${cur.title}"is now ${nextStatus}.`
+      `Set hero slide "${cur.title}" to ${nextStatus}`,
+      t('admin.homepage.slideStatusMsg', {
+        title: cur.title,
+        status: translateStatus(language, nextStatus),
+      })
     );
   };
 
@@ -241,7 +252,8 @@ export function HomepageManagement() {
     await persistSettings(
       next,
       `Deleted hero slide: ${removed?.title || `#${deleteSlideIdx + 1}`}`,
-      'Hero slide deleted.');
+      t('admin.homepage.slideDeletedMsg')
+    );
   };
 
   // --- Section Helpers ---
@@ -288,12 +300,14 @@ export function HomepageManagement() {
       );
       setFeedback({
         type: 'success',
-        message: `"${opp.title}"${nextVal ? 'added to': 'removed from'} Featured Opportunities.`,
+        message: nextVal
+          ? t('admin.homepage.oppFeaturedMsg', { title: opp.title })
+          : t('admin.homepage.oppUnfeaturedMsg', { title: opp.title }),
       });
     } catch (e: any) {
       setFeedback({
         type: 'error',
-        message: extractErrorMessage(e, 'Failed to update featured status.'),
+        message: extractErrorMessage(e, t('admin.homepage.featureFailErr')),
       });
     }
   };
@@ -314,12 +328,14 @@ export function HomepageManagement() {
       );
       setFeedback({
         type: 'success',
-        message: `"${article.headline}"${nextVal ? 'marked as featured': 'unfeatured'}.`,
+        message: nextVal
+          ? t('admin.homepage.newsFeaturedMsg', { title: article.headline })
+          : t('admin.homepage.newsUnfeaturedMsg', { title: article.headline }),
       });
     } catch (e: any) {
       setFeedback({
         type: 'error',
-        message: extractErrorMessage(e, 'Failed to update article featured status.'),
+        message: extractErrorMessage(e, t('admin.homepage.newsFeatureFailErr')),
       });
     }
   };
@@ -331,15 +347,15 @@ export function HomepageManagement() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">
-            Website Management — Homepage
+            {t('admin.homepage.title')}
           </h1>
           <p className="text-slate-500 mt-1 text-sm">
-            Control hero slides, homepage sections, featured opportunities, and promotional banners synced live to Firestore.
+            {t('admin.homepage.subtitle')}
           </p>
         </div>
         <button
           type="button" onClick={() =>
-            persistSettings(formData, 'Updated Homepage configuration', 'Homepage settings saved!')
+            persistSettings(formData, 'Updated Homepage configuration', t('admin.homepage.savedConfigMsg'))
           }
           disabled={saving}
           className="min-h-[44px] w-full sm:w-auto bg-teal-600 hover:bg-teal-700 text-white px-6 sm:px-7 py-3 rounded-xl font-bold flex items-center justify-center gap-2 shadow-lg transition-all disabled:opacity-50 cursor-pointer">
@@ -348,7 +364,7 @@ export function HomepageManagement() {
           ) : (
             <Save size={18} />
           )}
-          <span>Save Homepage Changes</span>
+          <span>{t('admin.homepage.saveAll')}</span>
         </button>
       </div>
 
@@ -357,10 +373,10 @@ export function HomepageManagement() {
       {/* Navigation Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide bg-white p-2 rounded-2xl border border-slate-100 shadow-sm">
         {[
-          { id: 'slides', label: `Hero Slides (${slides.length})`, icon: Layout },
-          { id: 'sections', label: 'Sections & Order', icon: Layers },
-          { id: 'featured', label: `Featured Content (${featuredOppCount})`, icon: Star },
-          { id: 'banners', label: 'Promo & CTA Banners', icon: Sparkles },
+          { id: 'slides', label: t('admin.homepage.tabSlides', { count: formatNumber(slides.length) }), icon: Layout },
+          { id: 'sections', label: t('admin.homepage.tabSections'), icon: Layers },
+          { id: 'featured', label: t('admin.homepage.tabFeatured', { count: formatNumber(featuredOppCount) }), icon: Star },
+          { id: 'banners', label: t('admin.homepage.tabBanners'), icon: Sparkles },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -381,15 +397,15 @@ export function HomepageManagement() {
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold text-[#102B4E]">Hero Carousel Slides</h2>
+              <h2 className="text-lg font-bold text-[#102B4E]">{t('admin.homepage.slidesTitle')}</h2>
               <p className="text-xs text-slate-500">
-                Only published slides appear in the public homepage carousel.
+                {t('admin.homepage.slidesSub')}
               </p>
             </div>
             <button
               type="button" onClick={openNewSlide}
               className="bg-[#083D91] hover:bg-[#07366D] text-white px-5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer">
-              <Plus size={16} /> Add Hero Slide
+              <Plus size={16} /> {t('admin.homepage.addSlide')}
             </button>
           </div>
 
@@ -397,27 +413,27 @@ export function HomepageManagement() {
             <div className="bg-white p-6 rounded-3xl border-2 border-teal-200 shadow-md space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
                 <h3 className="text-base font-bold text-[#102B4E]">
-                  {editingSlideIdx !== null ? 'Edit Hero Slide': 'Create Hero Slide'}
+                  {editingSlideIdx !== null ? t('admin.homepage.editSlide') : t('admin.homepage.createSlide')}
                 </h3>
                 <div className="flex items-center gap-2 w-full sm:w-auto">
                   <select
                     defaultValue="" onChange={(e) => handleLinkRecordToSlide(e.target.value)}
                     className="w-full sm:max-w-xs min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-[#102B4E]">
-                    <option value="">Auto-fill from published DB record...</option>
+                    <option value="">{t('admin.homepage.autoFill')}</option>
                     {publishedNews.length > 0 && (
-                      <optgroup label="Published News Articles">
+                      <optgroup label={t('admin.homepage.optNewsGroup')}>
                         {publishedNews.slice(0, 15).map((n) => (
                           <option key={n.id} value={`news::${n.id}`}>
-                            News: {n.headline.slice(0, 60)}
+                            {t('admin.homepage.optNewsPrefix')}: {n.headline.slice(0, 60)}
                           </option>
                         ))}
                       </optgroup>
                     )}
                     {activeOpps.length > 0 && (
-                      <optgroup label="Active Opportunities">
+                      <optgroup label={t('admin.homepage.optOppsGroup')}>
                         {activeOpps.slice(0, 15).map((o) => (
                           <option key={o.id} value={`opportunity::${o.id}`}>
-                            {o.category}: {o.title.slice(0, 60)}
+                            {translateCategory(language, o.category)}: {o.title.slice(0, 60)}
                           </option>
                         ))}
                       </optgroup>
@@ -430,25 +446,25 @@ export function HomepageManagement() {
                 <div className="space-y-4">
                   <div>
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                      Category Kicker
+                      {t('admin.homepage.kickerLabel')}
                     </label>
                     <input
                       className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-teal-700" value={slideDraft.category}
                       onChange={(e) => setSlideDraft({ ...slideDraft, category: e.target.value })}
-                      placeholder="e.g. RWANDA OPPORTUNITIES"/>
+                      placeholder={t('admin.homepage.kickerPlaceholder')}/>
                   </div>
                   <div>
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                      Headline *
+                      {t('admin.homepage.headlineLabel')}
                     </label>
                     <input
                       className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold" value={slideDraft.title}
                       onChange={(e) => setSlideDraft({ ...slideDraft, title: e.target.value })}
-                      placeholder="Enter slide headline"/>
+                      placeholder={t('admin.homepage.headlinePlaceholder')}/>
                   </div>
                   <div>
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                      Short Description
+                      {t('admin.homepage.descLabel')}
                     </label>
                     <textarea
                       rows={3}
@@ -460,7 +476,7 @@ export function HomepageManagement() {
 
                 <div className="space-y-4">
                   <ImageUploadField
-                    label="Slide Image"
+                    label={t('admin.homepage.slideImage')}
                     value={slideDraft.image}
                     onChange={(url) => setSlideDraft({ ...slideDraft, image: url })}
                     aspectHint="16:9"
@@ -468,7 +484,7 @@ export function HomepageManagement() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                        Primary CTA Label
+                        {t('admin.homepage.primaryCta')}
                       </label>
                       <input
                         className="w-full min-h-[42px] p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm" value={slideDraft.buttonText}
@@ -477,7 +493,7 @@ export function HomepageManagement() {
                     </div>
                     <div>
                       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                        Primary Link
+                        {t('admin.homepage.primaryLink')}
                       </label>
                       <input
                         className="w-full min-h-[42px] p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono" value={slideDraft.link}
@@ -488,18 +504,18 @@ export function HomepageManagement() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                        Secondary CTA (Optional)
+                        {t('admin.homepage.secondaryCta')}
                       </label>
                       <input
                         className="w-full min-h-[42px] p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm" value={slideDraft.secondaryButtonText || ''}
                         onChange={(e) =>
                           setSlideDraft({ ...slideDraft, secondaryButtonText: e.target.value })
                         }
-                        placeholder="Latest News"/>
+                        placeholder={t('admin.homepage.secCtaPlaceholder')}/>
                     </div>
                     <div>
                       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                        Secondary Link
+                        {t('admin.homepage.secondaryLink')}
                       </label>
                       <input
                         className="w-full min-h-[42px] p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono" value={slideDraft.secondaryLink || ''}
@@ -512,7 +528,7 @@ export function HomepageManagement() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                        Status
+                        {t('common.status')}
                       </label>
                       <select
                         className="w-full min-h-[42px] p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold" value={slideDraft.status || 'published'}
@@ -523,13 +539,13 @@ export function HomepageManagement() {
                           })
                         }
                       >
-                        <option value="published">Published</option>
-                        <option value="draft">Draft (Hidden)</option>
+                        <option value="published">{translateStatus(language, 'published')}</option>
+                        <option value="draft">{t('admin.homepage.statusDraftHidden')}</option>
                       </select>
                     </div>
                     <div>
                       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                        Display Date (Optional)
+                        {t('admin.homepage.displayDate')}
                       </label>
                       <input
                         type="date" className="w-full min-h-[42px] p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm" value={slideDraft.publishedAt ? slideDraft.publishedAt.slice(0, 10) : ''}
@@ -549,12 +565,12 @@ export function HomepageManagement() {
                     setEditingSlideIdx(null);
                   }}
                   className="px-5 py-2.5 rounded-xl text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200">
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="button" onClick={saveSlideDraft}
                   className="px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-teal-600 hover:bg-teal-700">
-                  Save Hero Slide
+                  {t('admin.homepage.saveSlide')}
                 </button>
               </div>
             </div>
@@ -572,14 +588,14 @@ export function HomepageManagement() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 mb-1">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700">
-                        #{idx + 1} · {slide.category}
+                        #{formatNumber(idx + 1)} · {slide.category}
                       </span>
                       <span
                         className={cn(
                           'px-2 py-0.5 rounded-full text-[10px] font-bold uppercase',
                           slide.status === 'draft'? 'bg-amber-50 text-amber-700': 'bg-emerald-50 text-emerald-700')}
                       >
-                        {slide.status || 'published'}
+                        {translateStatus(language, slide.status || 'published')}
                       </span>
                     </div>
                     <h4 className="text-base font-bold text-[#102B4E] line-clamp-2 sm:truncate">{slide.title}</h4>
@@ -594,30 +610,30 @@ export function HomepageManagement() {
                   <button
                     type="button" disabled={idx === 0}
                     onClick={() => moveSlide(idx, -1)}
-                    className="min-h-[38px] min-w-[38px] flex items-center justify-center p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-30" title="Move Up">
+                    className="min-h-[38px] min-w-[38px] flex items-center justify-center p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-30" title={t('admin.homepage.moveUp')}>
                     <ArrowUp size={15} />
                   </button>
                   <button
                     type="button" disabled={idx === slides.length - 1}
                     onClick={() => moveSlide(idx, 1)}
-                    className="min-h-[38px] min-w-[38px] flex items-center justify-center p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-30" title="Move Down">
+                    className="min-h-[38px] min-w-[38px] flex items-center justify-center p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-30" title={t('admin.homepage.moveDown')}>
                     <ArrowDown size={15} />
                   </button>
                   <button
                     type="button" onClick={() => toggleSlideStatus(idx)}
                     className="min-h-[38px] px-3 py-2 rounded-lg border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1">
                     {slide.status === 'draft'? <Eye size={14} /> : <EyeOff size={14} />}
-                    {slide.status === 'draft'? 'Publish': 'Unpublish'}
+                    {slide.status === 'draft'? t('admin.homepage.publish') : t('admin.homepage.unpublish')}
                   </button>
                   <button
                     type="button" onClick={() => openEditSlide(idx)}
                     className="min-h-[38px] px-3 py-2 rounded-lg bg-blue-50 text-[#083D91] text-xs font-bold hover:bg-blue-100 inline-flex items-center gap-1">
-                    <Edit size={14} /> Edit
+                    <Edit size={14} /> {t('common.edit')}
                   </button>
                   <button
                     type="button" onClick={() => setDeleteSlideIdx(idx)}
                     className="min-h-[38px] px-3 py-2 rounded-lg bg-red-50 text-red-600 text-xs font-bold hover:bg-red-100 inline-flex items-center gap-1">
-                    <Trash2 size={14} /> Delete
+                    <Trash2 size={14} /> {t('common.delete')}
                   </button>
                 </div>
               </div>
@@ -630,9 +646,9 @@ export function HomepageManagement() {
       {activeTab === 'sections'&& (
         <div className="bg-white rounded-3xl border border-slate-100 shadow-sm p-6 space-y-5">
           <div>
-            <h2 className="text-lg font-bold text-[#102B4E]">Homepage Sections Configuration</h2>
+            <h2 className="text-lg font-bold text-[#102B4E]">{t('admin.homepage.sectionsTitle')}</h2>
             <p className="text-xs text-slate-500">
-              Enable, disable, reorder, rename, and set record display limits for every homepage section. Click Save Homepage Changes above to publish.
+              {t('admin.homepage.sectionsSub')}
             </p>
           </div>
 
@@ -657,26 +673,28 @@ export function HomepageManagement() {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                        #{idx + 1} · {sec.id}
+                        #{formatNumber(idx + 1)} · {translateModuleLabel(language, sec.id)}
                       </span>
                       <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-[#102B4E]">
                         <input
                           type="checkbox" checked={sec.enabled}
                           onChange={(e) => updateSection(sec.id, { enabled: e.target.checked })}
                           className="w-4 h-4 rounded text-teal-600"/>
-                        <span>{sec.enabled ? 'Visible on Homepage': 'Hidden'}</span>
+                        <span>{sec.enabled ? t('admin.homepage.visibleHome') : t('admin.homepage.hiddenHome')}</span>
                       </label>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
                         type="button" disabled={idx === 0}
                         onClick={() => moveSection(idx, -1)}
+                        title={t('admin.homepage.moveUp')}
                         className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-30">
                         <ArrowUp size={14} />
                       </button>
                       <button
                         type="button" disabled={idx === sections.length - 1}
                         onClick={() => moveSection(idx, 1)}
+                        title={t('admin.homepage.moveDown')}
                         className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-30">
                         <ArrowDown size={14} />
                       </button>
@@ -686,7 +704,7 @@ export function HomepageManagement() {
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
                     <div className="md:col-span-5">
                       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                        Section Title
+                        {t('admin.homepage.sectionTitleLabel')}
                       </label>
                       <input
                         className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-[#102B4E]" value={sec.title}
@@ -695,7 +713,7 @@ export function HomepageManagement() {
                     </div>
                     <div className="md:col-span-5">
                       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                        Section Subtitle / Description
+                        {t('admin.homepage.sectionSubLabel')}
                       </label>
                       <input
                         className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-700" value={sec.description}
@@ -704,7 +722,7 @@ export function HomepageManagement() {
                     </div>
                     <div className="md:col-span-2">
                       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                        Max Items
+                        {t('admin.homepage.maxItems')}
                       </label>
                       <input
                         type="number" min={1}
@@ -722,7 +740,7 @@ export function HomepageManagement() {
                   {moduleCats.length > 0 && (
                     <div>
                       <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5">
-                        Featured Categories Filter (leave empty to show all)
+                        {t('admin.homepage.featuredCatsFilter')}
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {moduleCats.map((cat) => {
@@ -742,7 +760,7 @@ export function HomepageManagement() {
                                 selected
                                   ? 'bg-[#083D91] text-white border-[#083D91]': 'bg-slate-50 text-slate-600 border-slate-200 hover:border-teal-500')}
                             >
-                              {cat.name}
+                              {translateSubCategory(language, cat.name)}
                             </button>
                           );
                         })}
@@ -763,24 +781,24 @@ export function HomepageManagement() {
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div>
                 <h2 className="text-lg font-bold text-[#102B4E]">
-                  Featured Active Opportunities ({featuredOppCount} Featured)
+                  {t('admin.homepage.featuredOppsTitle', { count: formatNumber(featuredOppCount) })}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Only active, non-expired listings appear here. Expired listings are excluded automatically from the homepage.
+                  {t('admin.homepage.featuredOppsSub')}
                 </p>
               </div>
               <button
                 type="button" onClick={loadContent}
                 className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#102B4E]">
-                Refresh Live DB List
+                {t('admin.homepage.refreshDb')}
               </button>
             </div>
 
             {loadingContent ? (
-              <p className="text-sm text-slate-400 py-8 text-center">Loading active records...</p>
+              <p className="text-sm text-slate-400 py-8 text-center">{t('admin.homepage.loadingActive')}</p>
             ) : activeOpps.length === 0 ? (
               <p className="text-sm text-slate-400 py-8 text-center italic">
-                No active non-expired opportunities available to feature yet.
+                {t('admin.homepage.noActiveOpps')}
               </p>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -790,10 +808,10 @@ export function HomepageManagement() {
                     className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-teal-600">
-                        <span>{opp.category}</span>
-                        {opp.subCategory && <span>· {opp.subCategory}</span>}
+                        <span>{translateCategory(language, opp.category)}</span>
+                        {opp.subCategory && <span>· {translateSubCategory(language, opp.subCategory)}</span>}
                         <span className="text-slate-400">
-                          · Deadline: {safeFormatDate(opp.deadline, 'MMM dd, yyyy')}
+                          · {t('admin.homepage.deadlineInline', { date: formatDate(opp.deadline, 'medium') })}
                         </span>
                       </div>
                       <h4 className="text-sm font-bold text-[#102B4E] truncate">{opp.title}</h4>
@@ -807,7 +825,7 @@ export function HomepageManagement() {
                           ? 'bg-teal-600 text-white shadow-sm': 'bg-slate-100 text-slate-600 hover:bg-slate-200')}
                     >
                       {opp.featured ? <CheckCircle2 size={14} /> : <Star size={14} />}
-                      <span>{opp.featured ? 'Featured on Homepage': 'Set as Featured'}</span>
+                      <span>{opp.featured ? t('admin.homepage.isFeatured') : t('admin.homepage.setFeatured')}</span>
                     </button>
                   </div>
                 ))}
@@ -817,14 +835,14 @@ export function HomepageManagement() {
 
           <div className="bg-white rounded-3xl border border-slate-100 shadow-sm p-6">
             <h2 className="text-lg font-bold text-[#102B4E] mb-1">
-              Featured Published News Articles ({publishedNews.filter((n) => n.featured).length})
+              {t('admin.homepage.featuredNewsTitle', { count: formatNumber(publishedNews.filter((n) => n.featured).length) })}
             </h2>
             <p className="text-xs text-slate-500 mb-4">
-              Mark priority news articles to highlight across editorial spots.
+              {t('admin.homepage.featuredNewsSub')}
             </p>
             {publishedNews.length === 0 ? (
               <p className="text-sm text-slate-400 py-6 text-center italic">
-                No published news articles found.
+                {t('admin.homepage.noPubNews')}
               </p>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -834,8 +852,8 @@ export function HomepageManagement() {
                     className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="min-w-0">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-[#083D91]">
-                        {article.category} · {article.language} ·{''}
-                        {safeFormatDate(article.publishedAt, 'MMM dd, yyyy')}
+                        {translateSubCategory(language, article.category)} · {article.language === 'Kinyarwanda' ? t('language.rw') : t('language.en')} ·{' '}
+                        {formatDate(article.publishedAt, 'medium')}
                       </div>
                       <h4 className="text-sm font-bold text-[#102B4E] truncate">
                         {article.headline}
@@ -849,7 +867,7 @@ export function HomepageManagement() {
                           ? 'bg-[#083D91] text-white': 'bg-slate-100 text-slate-600 hover:bg-slate-200')}
                     >
                       <Star size={14} />
-                      <span>{article.featured ? 'Featured Story': 'Feature Story'}</span>
+                      <span>{article.featured ? t('admin.homepage.isFeaturedStory') : t('admin.homepage.featureStory')}</span>
                     </button>
                   </div>
                 ))}
@@ -865,9 +883,9 @@ export function HomepageManagement() {
           {(['education', 'tenders', 'cta'] as const).map((key) => {
             const banner = formData.homepage.promoBanners![key];
             const labelMap = {
-              education: 'Spotlight Card 1 — Education & Scholarships',
-              tenders: 'Spotlight Card 2 — Tenders & Business',
-              cta: 'Wide Bottom CTA Banner',
+              education: t('admin.homepage.bannerCard1'),
+              tenders: t('admin.homepage.bannerCard2'),
+              cta: t('admin.homepage.bannerCardCta'),
             };
             return (
               <div
@@ -877,7 +895,7 @@ export function HomepageManagement() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                      Title
+                      {t('admin.homepage.bannerTitle')}
                     </label>
                     <input
                       className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold" value={banner.title}
@@ -897,7 +915,7 @@ export function HomepageManagement() {
                   </div>
                   <div className="md:col-span-2">
                     <ImageUploadField
-                      label="Banner Image"
+                      label={t('admin.homepage.bannerImage')}
                       value={banner.image}
                       aspectHint="16:9"
                       onChange={(url) =>
@@ -916,7 +934,7 @@ export function HomepageManagement() {
                   </div>
                   <div className="md:col-span-2">
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                      Description
+                      {t('admin.homepage.bannerDesc')}
                     </label>
                     <input
                       className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm" value={banner.description}
@@ -936,7 +954,7 @@ export function HomepageManagement() {
                   </div>
                   <div>
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                      Button Text
+                      {t('admin.homepage.bannerBtnText')}
                     </label>
                     <input
                       className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm" value={banner.buttonText}
@@ -956,7 +974,7 @@ export function HomepageManagement() {
                   </div>
                   <div>
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                      Destination Path
+                      {t('admin.homepage.bannerPath')}
                     </label>
                     <input
                       className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono" value={banner.link}
@@ -985,10 +1003,15 @@ export function HomepageManagement() {
         isOpen={deleteSlideIdx !== null}
         onClose={() => setDeleteSlideIdx(null)}
         onConfirm={confirmDeleteSlide}
-        title="Delete Hero Slide?" itemName={
-          deleteSlideIdx !== null ? slides[deleteSlideIdx]?.title || `Slide #${deleteSlideIdx + 1}` : undefined
+        title={t('admin.homepage.modalDeleteSlideTitle')}
+        itemName={
+          deleteSlideIdx !== null
+            ? slides[deleteSlideIdx]?.title || t('admin.homepage.slideFallbackName', { num: formatNumber(deleteSlideIdx + 1) })
+            : undefined
         }
-        description="This removes the hero slide from the homepage carousel." confirmLabel="Delete Slide"isPermanent
+        description={t('admin.homepage.modalDeleteSlideDesc')}
+        confirmLabel={t('admin.homepage.modalDeleteSlideBtn')}
+        isPermanent
       />
     </div>
   );

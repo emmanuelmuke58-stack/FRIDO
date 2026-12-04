@@ -14,6 +14,7 @@ import {
 import { cn } from '../../lib/utils';
 import {
   IMAGE_ACCEPT,
+  LOGO_ACCEPT,
   FAVICON_ACCEPT,
   UploadedMediaResult,
   uploadMediaFile,
@@ -26,13 +27,14 @@ import {
 } from '../../lib/mediaUpload';
 import { ImageCropModal, CropAspectPreset } from './ImageCropModal';
 import { MediaPickerModal } from './MediaPickerModal';
+import { useLanguage } from '../../lib/LanguageContext';
 
 export interface ImageUploadFieldProps {
   value?: string;
   onChange: (url: string, meta?: UploadedMediaResult) => void;
   label?: string;
   helperText?: string;
-  kind?: 'image' | 'avatar' | 'favicon';
+  kind?: 'image' | 'avatar' | 'logo' | 'favicon';
   aspectHint?: CropAspectPreset;
   enableCrop?: boolean;
   cameraFacing?: 'environment' | 'user';
@@ -60,6 +62,7 @@ export function ImageUploadField({
   previewClassName,
   className,
 }: ImageUploadFieldProps) {
+  const { t, formatNumber } = useLanguage();
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const cameraInputRef = React.useRef<HTMLInputElement | null>(null);
   const sessionUploadedUrlRef = React.useRef<string | null>(null);
@@ -78,7 +81,8 @@ export function ImageUploadField({
   const [pickerOpen, setPickerOpen] = React.useState(false);
 
   const canCrop = enableCrop ?? (kind !== 'favicon');
-  const acceptAttr = kind === 'favicon' ? FAVICON_ACCEPT : IMAGE_ACCEPT;
+  const acceptAttr =
+    kind === 'favicon' ? FAVICON_ACCEPT : kind === 'logo' ? LOGO_ACCEPT : IMAGE_ACCEPT;
 
   React.useEffect(() => {
     setImgError(false);
@@ -118,12 +122,12 @@ export function ImageUploadField({
       onChange(res.url, res);
       setStatusMsg({
         type: 'success',
-        text: `Uploaded ${res.name} (${formatFileSize(res.size)})`,
+        text: t('admin.upload.uploadedSuccess', { name: res.name, size: formatFileSize(res.size) }),
       });
     } catch (err: any) {
       setStatusMsg({
         type: 'error',
-        text: err?.message || 'Upload failed. Please try again.',
+        text: err?.message || t('admin.upload.uploadFail'),
       });
     } finally {
       setUploading(false);
@@ -191,7 +195,7 @@ export function ImageUploadField({
     }
   };
 
-  const isLogoOrFavicon = kind === 'favicon' || aspectHint === 'logo';
+  const isLogoOrFavicon = kind === 'favicon' || kind === 'logo' || aspectHint === 'logo';
   const isAvatar = kind === 'avatar';
 
   return (
@@ -208,7 +212,7 @@ export function ImageUploadField({
               disabled={uploading}
               className="text-[11px] font-bold text-red-500 hover:text-red-700 inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
             >
-              <Trash2 size={12} /> Remove
+              <Trash2 size={12} /> {t('admin.upload.remove')}
             </button>
           )}
         </div>
@@ -230,7 +234,7 @@ export function ImageUploadField({
         <input
           ref={cameraInputRef}
           type="file"
-          accept="image/*"
+          accept={kind === 'logo' ? LOGO_ACCEPT : 'image/*'}
           capture={cameraFacing}
           className="hidden"
           onChange={(e) => {
@@ -278,8 +282,9 @@ export function ImageUploadField({
             >
               {!imgError ? (
                 <img
+                  key={value}
                   src={value}
-                  alt={label || 'Uploaded preview'}
+                  alt={label || t('admin.upload.previewAlt')}
                   referrerPolicy="no-referrer"
                   onError={() => setImgError(true)}
                   className={cn(
@@ -290,7 +295,7 @@ export function ImageUploadField({
               ) : (
                 <div className="text-center p-3 text-xs text-slate-400 flex flex-col items-center gap-1">
                   <ImageIcon size={20} />
-                  <span>Preview unavailable</span>
+                  <span>{t('admin.upload.previewUnavailable')}</span>
                 </div>
               )}
             </div>
@@ -302,17 +307,18 @@ export function ImageUploadField({
                 onClick={() => fileInputRef.current?.click()}
                 className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#083D91] hover:bg-[#07366D] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
-                <RefreshCw size={13} /> Replace
+                <RefreshCw size={13} />{' '}
+                {kind === 'logo' ? t('admin.upload.changeReplace') : t('admin.upload.replacePhoto')}
               </button>
 
-              {kind !== 'favicon' && (
+              {kind !== 'favicon' && kind !== 'logo' && (
                 <button
                   type="button"
                   disabled={uploading}
                   onClick={() => cameraInputRef.current?.click()}
                   className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-teal-500 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                 >
-                  <Camera size={13} /> Camera
+                  <Camera size={13} /> {t('admin.upload.camera')}
                 </button>
               )}
 
@@ -323,7 +329,7 @@ export function ImageUploadField({
                   onClick={handleOpenCropForExisting}
                   className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-teal-500 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                 >
-                  <Crop size={13} /> Crop
+                  <Crop size={13} /> {t('admin.upload.crop')}
                 </button>
               )}
 
@@ -334,20 +340,18 @@ export function ImageUploadField({
                   onClick={() => setPickerOpen(true)}
                   className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-[#083D91] text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                 >
-                  <FolderOpen size={13} /> Library
+                  <FolderOpen size={13} /> {t('admin.upload.mediaLibrary')}
                 </button>
               )}
 
-              {!label && (
-                <button
-                  type="button"
-                  disabled={uploading}
-                  onClick={handleRemove}
-                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                >
-                  <Trash2 size={13} /> Remove
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={handleRemove}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 size={13} /> {t('admin.upload.remove')}
+              </button>
             </div>
           </div>
         ) : (
@@ -357,12 +361,18 @@ export function ImageUploadField({
             </div>
             <div className="space-y-0.5 px-2">
               <p className="text-xs font-bold text-[#102B4E]">
-                {dragging ? 'Drop image here to upload' : 'Upload from device or drag & drop'}
+                {dragging
+                  ? t('admin.upload.dropLogoHere')
+                  : kind === 'logo'
+                    ? t('admin.upload.uploadLogoPrompt')
+                    : t('admin.upload.uploadDevicePrompt')}
               </p>
               <p className="text-[11px] text-slate-400">
                 {kind === 'favicon'
-                  ? 'ICO, PNG, WEBP, JPG (up to 15 MB)'
-                  : 'JPG, PNG, WEBP, GIF, HEIC/HEIF (up to 15 MB)'}
+                  ? t('admin.upload.faviconHint')
+                  : kind === 'logo'
+                    ? t('admin.upload.logoHint')
+                    : t('admin.upload.imageHint')}
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -372,7 +382,7 @@ export function ImageUploadField({
                 onClick={() => fileInputRef.current?.click()}
                 className="min-h-[40px] px-4 py-2 rounded-xl bg-[#083D91] hover:bg-[#07366D] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
-                <Upload size={14} /> Choose File
+                <Upload size={14} /> {t('admin.upload.chooseFile')}
               </button>
               {kind !== 'favicon' && (
                 <button
@@ -381,7 +391,7 @@ export function ImageUploadField({
                   onClick={() => cameraInputRef.current?.click()}
                   className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-teal-500 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                 >
-                  <Camera size={14} /> Camera
+                  <Camera size={14} /> {t('admin.upload.camera')}
                 </button>
               )}
               {allowLibraryPicker && (
@@ -391,7 +401,7 @@ export function ImageUploadField({
                   onClick={() => setPickerOpen(true)}
                   className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#083D91] text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                 >
-                  <FolderOpen size={14} /> Library
+                  <FolderOpen size={14} /> {t('admin.upload.mediaLibrary')}
                 </button>
               )}
             </div>
@@ -402,8 +412,8 @@ export function ImageUploadField({
         {uploading && (
           <div className="mt-3 space-y-1.5">
             <div className="flex items-center justify-between text-[11px] font-bold text-[#083D91]">
-              <span>Uploading image...</span>
-              <span className="tabular-nums">{progress}%</span>
+              <span>{t('admin.upload.uploadingImg')}</span>
+              <span className="tabular-nums">{formatNumber(progress)}%</span>
             </div>
             <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
               <div
@@ -442,7 +452,8 @@ export function ImageUploadField({
             onClick={() => setShowUrlInput((v) => !v)}
             className="text-[11px] font-semibold text-slate-400 hover:text-[#083D91] inline-flex items-center gap-1 cursor-pointer"
           >
-            <Link2 size={12} /> {showUrlInput ? 'Hide URL input' : 'Or enter image URL manually'}
+            <Link2 size={12} />{' '}
+            {showUrlInput ? t('admin.upload.hideUrlInput') : t('admin.upload.enterImgUrlManually')}
           </button>
           {showUrlInput && (
             <input
@@ -452,7 +463,7 @@ export function ImageUploadField({
                 setStatusMsg(null);
                 onChange(e.target.value);
               }}
-              placeholder="https://... or /api/media/..."
+              placeholder={t('admin.upload.urlPlaceholder')}
               className="mt-1.5 w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:outline-none focus:border-teal-500"
             />
           )}

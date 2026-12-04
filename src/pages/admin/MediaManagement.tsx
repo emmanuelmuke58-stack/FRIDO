@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { db } from '../../lib/firebase';
+import { db, auth } from '../../lib/firebase';
 import {
   collection, getDocs, addDoc, updateDoc, doc, query, orderBy, writeBatch
 } from 'firebase/firestore';
@@ -21,6 +21,8 @@ import {
   extractMediaAssetId,
   formatFileSize,
 } from '../../lib/mediaUpload';
+import { useLanguage } from '../../lib/LanguageContext';
+import { translateModuleLabel } from '../../lib/i18n';
 
 interface MediaReference {
   collection: 'news'| 'opportunities'| 'pages'| 'categories'| 'settings';
@@ -32,6 +34,7 @@ interface MediaReference {
 export function MediaManagement() {
   const { userProfile } = useAdminAuth();
   const { settings, updateSettings } = useSettings();
+  const { t, language, formatDate, formatNumber } = useLanguage();
   const [media, setMedia] = useState<MediaItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [isAdding, setAdding] = useState(false);
@@ -75,7 +78,7 @@ export function MediaManagement() {
       setMedia(snap.docs.map(d => ({ id: d.id, ...d.data() } as MediaItem)));
     } catch (e) {
       console.error(e);
-      setFeedback({ type: 'error', message: 'Failed to load media library.'});
+      setFeedback({ type: 'error', message: t('admin.media.loadErr') });
     } finally {
       setLoading(false);
     }
@@ -174,7 +177,7 @@ export function MediaManagement() {
       settings.heroSlides.some(s => s.image === url) ||
       inPromos
     ) {
-      found.push({ collection: 'settings', id: 'global', title: 'Global Website Settings / Hero Slides / Banners', field: 'settings'});
+      found.push({ collection: 'settings', id: 'global', title: t('admin.media.settingsTitle'), field: 'settings' });
     }
 
     return found;
@@ -290,13 +293,13 @@ export function MediaManagement() {
       setFeedback({
         type: 'success',
         message: refs.length > 0
-          ? `Updated ${refs.length} reference(s) and deleted media "${deleteTarget.name}".`
-          : `Media "${deleteTarget.name}" permanently deleted.`,
+          ? t('admin.media.refsUpdatedDeleted', { count: formatNumber(refs.length), name: deleteTarget.name })
+          : t('admin.media.permDeletedMsg', { name: deleteTarget.name }),
       });
       setDeleteTarget(null);
       await fetchMedia();
     } catch (e: any) {
-      const msg = extractErrorMessage(e, 'Failed to delete media item.');
+      const msg = extractErrorMessage(e, t('admin.media.deleteFail'));
       setFeedback({ type: 'error', message: msg });
       throw new Error(msg);
     }
@@ -310,14 +313,14 @@ export function MediaManagement() {
     for (const item of selected) {
       const found = await findMediaReferences(item.url);
       if (found.length > 0) {
-        inUseSkipped.push(`"${item.name}" (used in ${found.length} record(s) — delete individually to replace/strip URL)`);
+        inUseSkipped.push(t('admin.media.inUseSkippedItem', { name: item.name, count: formatNumber(found.length) }));
       } else {
         safeToDelete.push(item);
       }
     }
 
     if (safeToDelete.length === 0) {
-      const msg = 'All selected media assets are currently referenced by published content. Delete them individually to safely replace or strip references.';
+      const msg = t('admin.media.allInUseErr');
       setFeedback({
         type: 'error',
         message: msg,
@@ -340,11 +343,11 @@ export function MediaManagement() {
     const details = [...res.errors, ...inUseSkipped];
     setFeedback({
       type: res.failed > 0 || inUseSkipped.length > 0 ? (res.succeeded > 0 ? 'warning': 'error') : 'success',
-      message: `Deleted ${res.succeeded} unused media asset(s).${inUseSkipped.length > 0 ? ` ${inUseSkipped.length} skipped (in use).` : ''}`,
+      message: `${t('admin.media.bulkDeletedMsg', { count: formatNumber(res.succeeded) })}${inUseSkipped.length > 0 ? ` ${t('admin.media.bulkSkippedCount', { count: formatNumber(inUseSkipped.length) })}` : ''}`,
       details,
     });
     if (res.succeeded === 0 && res.failed > 0) {
-      throw new Error(res.errors[0] || 'Failed to delete selected media assets.');
+      throw new Error(res.errors[0] || t('admin.media.bulkDeleteFail'));
     }
     setSelectedIds(new Set());
     await fetchMedia();
@@ -361,7 +364,11 @@ export function MediaManagement() {
 
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      setUploadQueueLabel(`Uploading ${i + 1} of ${files.length}: ${f.name}`);
+      setUploadQueueLabel(t('admin.media.uploadingQueue', {
+        current: formatNumber(i + 1),
+        total: formatNumber(files.length),
+        name: f.name,
+      }));
       const isDoc =
         /\.(pdf|docx?)$/i.test(f.name) ||
         ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(
@@ -380,7 +387,7 @@ export function MediaManagement() {
         uploadedCount++;
         await logActivity('media', 'create', `Uploaded media file: ${f.name}`);
       } catch (err: any) {
-        errors.push(`${f.name}: ${err?.message || 'Upload failed'}`);
+        errors.push(`${f.name}: ${err?.message || t('admin.media.uploadFailedFallback')}`);
       }
     }
 
@@ -389,17 +396,17 @@ export function MediaManagement() {
     setUploadProgress(0);
 
     if (uploadedCount > 0 && errors.length === 0) {
-      setFeedback({ type: 'success', message: `Successfully uploaded ${uploadedCount} file(s) to the Media Library.` });
+      setFeedback({ type: 'success', message: t('admin.media.uploadedCountMsg', { count: formatNumber(uploadedCount) }) });
     } else if (uploadedCount > 0) {
       setFeedback({
         type: 'warning',
-        message: `Uploaded ${uploadedCount} file(s), ${errors.length} failed.`,
+        message: t('admin.media.uploadedPartialMsg', { count: formatNumber(uploadedCount), failed: formatNumber(errors.length) }),
         details: errors,
       });
     } else {
       setFeedback({
         type: 'error',
-        message: 'Failed to upload selected file(s).',
+        message: t('admin.media.uploadAllFailMsg'),
         details: errors,
       });
     }
@@ -441,10 +448,10 @@ export function MediaManagement() {
       });
 
       await logActivity('media', 'edit', `Replaced file for media "${target.name}"`, target.id);
-      setFeedback({ type: 'success', message: `Replaced file for "${target.name}" cleanly.` });
+      setFeedback({ type: 'success', message: t('admin.media.replacedSuccessMsg', { name: target.name }) });
       await fetchMedia();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: extractErrorMessage(err, 'Failed to replace media file.') });
+      setFeedback({ type: 'error', message: extractErrorMessage(err, t('admin.media.replaceFail')) });
     } finally {
       setReplacingId(null);
     }
@@ -452,49 +459,62 @@ export function MediaManagement() {
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMedia.url || !newMedia.name) return;
+    const cleanName = newMedia.name.trim().slice(0, 200);
+    const cleanUrl = newMedia.url.trim();
+    if (!cleanUrl || !cleanName) return;
+    if (cleanUrl.length > 2000) {
+      setFeedback({ type: 'error', message: t('admin.media.urlTooLongErr') });
+      return;
+    }
     try {
+      const user = auth.currentUser;
       await addDoc(collection(db, 'media'), {
-        ...newMedia,
+        name: cleanName,
+        url: cleanUrl,
+        mediaType: newMedia.mediaType || 'image',
+        ...(user?.uid ? { uploadedBy: user.uid.slice(0, 128) } : {}),
+        ...(user ? { uploadedByName: (user.displayName || user.email || 'Admin').slice(0, 150) } : {}),
         createdAt: new Date().toISOString()
       });
-      await logActivity('media', 'create', `Added media (${newMedia.mediaType}): ${newMedia.name}`);
+      await logActivity('media', 'create', `Added media (${newMedia.mediaType}): ${cleanName}`);
       setNewMedia({ url: '', name: '', mediaType: 'image'});
       setAdding(false);
-      setFeedback({ type: 'success', message: `Media "${newMedia.name}" added to library.` });
+      setFeedback({ type: 'success', message: t('admin.media.addedSuccessMsg', { name: cleanName }) });
       fetchMedia();
     } catch (e: any) {
-      setFeedback({ type: 'error', message: e?.message || 'Failed to add media.'});
+      setFeedback({ type: 'error', message: extractErrorMessage(e, t('admin.media.addFailErr')) });
     }
   };
 
   const copyUrl = (url: string) => {
     navigator.clipboard.writeText(url);
-    setFeedback({ type: 'success', message: 'Media URL copied to clipboard.'});
+    setFeedback({ type: 'success', message: t('admin.media.copySuccess') });
   };
 
   const filteredMedia = media.filter(m => {
-    const matchesSearch = m.name.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesSearch = (m.name || '').toLowerCase().includes(searchTerm.toLowerCase());
     const itemType = m.mediaType || 'image';
     const matchesType = typeFilter === 'all'|| itemType === typeFilter;
     return matchesSearch && matchesType;
   });
 
   const renderPreview = (item: MediaItem) => {
-    const t = item.mediaType || 'image';
-    if (t === 'video') {
+    const mType = item.mediaType || 'image';
+    if (mType === 'video') {
       return (
         <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-white gap-2">
           <Film size={32} className="text-teal-400"/>
-          <span className="text-[10px] font-bold uppercase tracking-widest">Video Asset</span>
+          <span className="text-[10px] font-bold uppercase tracking-widest">{t('admin.media.videoAssetBadge')}</span>
         </div>
       );
     }
-    if (t === 'pdf'|| t === 'document') {
+    if (mType === 'pdf'|| mType === 'document') {
       return (
         <div className="w-full h-full flex flex-col items-center justify-center bg-blue-50 text-[#083D91] gap-2">
-          {t === 'pdf'? <FileText size={32} /> : <File size={32} />}
-          <span className="text-[10px] font-bold uppercase tracking-widest">{t.toUpperCase()}</span>
+          {mType === 'pdf'? <FileText size={32} /> : <File size={32} />}
+          <span className="text-[10px] font-bold uppercase tracking-widest">
+            {mType === 'pdf' ? t('admin.media.typePdf') : t('admin.media.typeDoc')}
+          </span>
         </div>
       );
     }
@@ -514,6 +534,14 @@ export function MediaManagement() {
         className="w-full h-full object-cover"
       />
     );
+  };
+
+  const filterLabelMap: Record<string, string> = {
+    all: t('admin.media.typeAll'),
+    image: t('admin.media.typeImage'),
+    video: t('admin.media.typeVideo'),
+    pdf: t('admin.media.typePdf'),
+    document: t('admin.media.typeDoc'),
   };
 
   return (
@@ -554,8 +582,8 @@ export function MediaManagement() {
 
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">Media Library</h1>
-          <p className="text-sm sm:text-base text-slate-500 mt-1">Upload images, PDFs, or documents from any device, replace files cleanly, and safely check content references before deletion.</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">{t('admin.media.title')}</h1>
+          <p className="text-sm sm:text-base text-slate-500 mt-1">{t('admin.media.subtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <button
@@ -564,7 +592,7 @@ export function MediaManagement() {
             onClick={() => fileInputRef.current?.click()}
             className="min-h-[44px] bg-[#083D91] hover:bg-[#07366D] text-white px-5 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 shadow-lg shadow-blue-900/15 transition-all disabled:opacity-50"
           >
-            <Upload size={18} /> Upload Files
+            <Upload size={18} /> {t('admin.media.uploadFiles')}
           </button>
           <button
             type="button"
@@ -572,14 +600,14 @@ export function MediaManagement() {
             onClick={() => cameraInputRef.current?.click()}
             className="min-h-[44px] bg-white border border-slate-200 hover:border-teal-500 text-slate-700 px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition-all disabled:opacity-50"
           >
-            <Camera size={18} /> Camera
+            <Camera size={18} /> {t('admin.media.camera')}
           </button>
           <button
             type="button"
             onClick={() => setAdding((v) => !v)}
             className="min-h-[44px] bg-teal-500 hover:bg-teal-600 text-white px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 shadow-lg shadow-teal-500/20 transition-all"
           >
-            <Plus size={18} /> Add URL
+            <Plus size={18} /> {t('admin.media.addUrl')}
           </button>
         </div>
       </div>
@@ -616,10 +644,10 @@ export function MediaManagement() {
             </div>
             <div>
               <p className="text-sm font-bold text-[#102B4E]">
-                {draggingDropzone ? 'Drop files here to upload' : 'Drag & drop photos, animated GIFs, HEIC/HEIF, or PDFs/DOCX here'}
+                {draggingDropzone ? t('admin.media.dropHere') : t('admin.media.dropPrompt')}
               </p>
               <p className="text-xs text-slate-400">
-                Supports batch device uploads and mobile camera capture (up to 15 MB per file) with automatic thumbnail generation.
+                {t('admin.media.dropSub')}
               </p>
             </div>
           </div>
@@ -629,15 +657,15 @@ export function MediaManagement() {
             onClick={() => fileInputRef.current?.click()}
             className="w-full sm:w-auto min-h-[40px] px-5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#102B4E] text-xs font-bold shrink-0 disabled:opacity-50"
           >
-            Choose from Device
+            {t('admin.media.chooseDevice')}
           </button>
         </div>
 
         {uploadingFiles && (
           <div className="mt-4 max-w-2xl mx-auto space-y-1.5">
             <div className="flex items-center justify-between text-xs font-bold text-[#083D91]">
-              <span className="truncate">{uploadQueueLabel || 'Uploading...'}</span>
-              <span className="tabular-nums">{uploadProgress}%</span>
+              <span className="truncate">{uploadQueueLabel || t('admin.media.uploadingDefault')}</span>
+              <span className="tabular-nums">{formatNumber(uploadProgress)}%</span>
             </div>
             <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
               <div
@@ -654,32 +682,32 @@ export function MediaManagement() {
       {isAdding && (
         <div className="bg-white p-4 sm:p-6 rounded-3xl border-2 border-teal-100 shadow-xl animate-in zoom-in-95 duration-300">
           <div className="flex justify-between items-center mb-5 sm:mb-6">
-            <h3 className="font-bold text-lg">Add New Media Asset</h3>
+            <h3 className="font-bold text-lg">{t('admin.media.addAssetTitle')}</h3>
             <button onClick={() => setAdding(false)} className="p-1.5 text-slate-400 hover:text-slate-600"><X size={20} /></button>
           </div>
           <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
             <div className="space-y-2">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Media Name / Description</label>
-              <input required className="w-full min-h-[44px] p-3.5 bg-slate-50 rounded-2xl text-sm border border-slate-100" placeholder="e.g. Kigali Skyline" value={newMedia.name} onChange={e => setNewMedia({ ...newMedia, name: e.target.value })} />
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.media.nameLabel')}</label>
+              <input required className="w-full min-h-[44px] p-3.5 bg-slate-50 rounded-2xl text-sm border border-slate-100" placeholder={t('admin.media.namePlaceholder')} value={newMedia.name} onChange={e => setNewMedia({ ...newMedia, name: e.target.value })} />
             </div>
             <div className="space-y-2">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Media Type</label>
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.media.typeLabel')}</label>
               <select
                 className="w-full min-h-[44px] p-3.5 bg-slate-50 rounded-2xl text-sm border border-slate-100" value={newMedia.mediaType}
                 onChange={e => setNewMedia({ ...newMedia, mediaType: e.target.value as MediaItem['mediaType'] })}
               >
-                <option value="image">Image</option>
-                <option value="video">Video</option>
-                <option value="pdf">PDF Document</option>
-                <option value="document">Attachment / Other</option>
+                <option value="image">{t('admin.media.typeImage')}</option>
+                <option value="video">{t('admin.media.typeVideo')}</option>
+                <option value="pdf">{t('admin.media.typePdf')}</option>
+                <option value="document">{t('admin.media.typeDoc')}</option>
               </select>
             </div>
             <div className="space-y-2">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Direct File / Image URL</label>
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.media.urlLabel')}</label>
               <input required className="w-full min-h-[44px] p-3.5 bg-slate-50 rounded-2xl text-sm font-mono border border-slate-100" placeholder="https://..." value={newMedia.url} onChange={e => setNewMedia({ ...newMedia, url: e.target.value })} />
             </div>
             <div className="md:col-span-3 flex justify-end">
-              <button type="submit" className="w-full sm:w-auto min-h-[44px] bg-[#083D91] text-white px-8 py-3 rounded-xl text-sm font-bold">Save Media</button>
+              <button type="submit" className="w-full sm:w-auto min-h-[44px] bg-[#083D91] text-white px-8 py-3 rounded-xl text-sm font-bold">{t('admin.media.saveMedia')}</button>
             </div>
           </form>
         </div>
@@ -689,20 +717,20 @@ export function MediaManagement() {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
           <input
-            type="text" placeholder="Search media..." className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:outline-none" value={searchTerm}
+            type="text" placeholder={t('admin.media.searchPlaceholder')} className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:outline-none" value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
           />
         </div>
         <div className="flex flex-wrap gap-2">
-          {['all', 'image', 'video', 'pdf', 'document'].map(t => (
+          {['all', 'image', 'video', 'pdf', 'document'].map(filterKey => (
             <button
-              key={t}
-              onClick={() => { setTypeFilter(t); setSelectedIds(new Set()); }}
+              key={filterKey}
+              onClick={() => { setTypeFilter(filterKey); setSelectedIds(new Set()); }}
               className={cn(
                 "px-3.5 py-2 rounded-xl text-xs font-bold capitalize transition-all",
-                typeFilter === t ? "bg-[#083D91] text-white": "bg-slate-50 text-slate-500 hover:bg-slate-100")}
+                typeFilter === filterKey ? "bg-[#083D91] text-white": "bg-slate-50 text-slate-500 hover:bg-slate-100")}
             >
-              {t}
+              {filterLabelMap[filterKey] || filterKey}
             </button>
           ))}
         </div>
@@ -737,16 +765,16 @@ export function MediaManagement() {
                   className="w-4 h-4 rounded border-white shadow text-[#083D91]"/>
               </div>
               <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
-                <button onClick={() => copyUrl(item.url)} className="min-w-[36px] min-h-[36px] p-2 bg-white/95 backdrop-blur rounded-lg text-slate-900 shadow-lg hover:scale-105 transition-transform flex items-center justify-center" title="Copy URL"><Copy size={16} /></button>
-                <a href={item.url} target="_blank" rel="noreferrer" className="min-w-[36px] min-h-[36px] p-2 bg-white/95 backdrop-blur rounded-lg text-slate-900 shadow-lg hover:scale-105 transition-transform flex items-center justify-center" title="Open"><ExternalLink size={16} /></a>
+                <button onClick={() => copyUrl(item.url)} className="min-w-[36px] min-h-[36px] p-2 bg-white/95 backdrop-blur rounded-lg text-slate-900 shadow-lg hover:scale-105 transition-transform flex items-center justify-center" title={t('admin.media.copyUrlTitle')}><Copy size={16} /></button>
+                <a href={item.url} target="_blank" rel="noreferrer" className="min-w-[36px] min-h-[36px] p-2 bg-white/95 backdrop-blur rounded-lg text-slate-900 shadow-lg hover:scale-105 transition-transform flex items-center justify-center" title={t('admin.media.openTitle')}><ExternalLink size={16} /></a>
               </div>
             </div>
             <div className="p-4">
               <p className="text-sm font-bold text-slate-900 truncate mb-1">{item.name}</p>
               <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
-                <span>{safeFormatDate(item.createdAt, 'MMM dd, yyyy')}</span>
+                <span>{formatDate(item.createdAt, 'medium')}</span>
                 <span className="truncate">
-                  {item.width && item.height ? `${item.width}×${item.height}` : ''}
+                  {item.width && item.height ? `${formatNumber(item.width)}×${formatNumber(item.height)}` : ''}
                   {item.width && item.height && item.size ? ' · ' : ''}
                   {item.size ? formatFileSize(item.size) : ''}
                 </span>
@@ -762,13 +790,13 @@ export function MediaManagement() {
                   className="min-h-[34px] px-2.5 py-1 text-[11px] font-bold text-[#083D91] bg-slate-100 hover:bg-slate-200 rounded-lg inline-flex items-center gap-1 transition-all disabled:opacity-50"
                 >
                   <RefreshCw size={12} className={replacingId === item.id ? 'animate-spin' : ''} />
-                  {replacingId === item.id ? 'Replacing...' : 'Replace'}
+                  {replacingId === item.id ? t('admin.media.replacing') : t('admin.media.replace')}
                 </button>
                 {allowDelete && (
                   <button
                     onClick={() => initiateSingleDelete(item)}
                     className="min-h-[34px] px-2.5 py-1 text-[11px] font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg inline-flex items-center gap-1 transition-all">
-                    <Trash2 size={12} /> Delete
+                    <Trash2 size={12} /> {t('common.delete')}
                   </button>
                 )}
               </div>
@@ -778,7 +806,7 @@ export function MediaManagement() {
       </div>
 
       {!loading && filteredMedia.length === 0 && (
-        <div className="p-20 text-center text-slate-400 italic">No media found.</div>
+        <div className="p-20 text-center text-slate-400 italic">{t('admin.media.empty')}</div>
       )}
 
       {/* Dependency-Aware Media Delete Modal */}
@@ -786,13 +814,20 @@ export function MediaManagement() {
         isOpen={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleConfirmSingleDelete}
-        title="Delete Media Asset?" itemName={deleteTarget?.name}
+        title={t('admin.media.deleteModalTitle')}
+        itemName={deleteTarget?.name}
         description={
           scanningRefs
-            ? 'Checking whether this media asset is used by published articles, opportunities, or website pages...': refs.length > 0
-            ? `This file is currently referenced by ${refs.length} active record(s). Choose how to safely handle those references before deleting.`
-            : 'No active content references this file. Deleting it will permanently remove it from the Media Library.'}
-        confirmLabel={refs.length > 0 ? (refResolution === 'replace'? 'Replace URL & Delete': 'Strip References & Delete') : 'Delete Media'}
+            ? t('admin.media.scanningRefs')
+            : refs.length > 0
+              ? t('admin.media.refsDesc', { count: formatNumber(refs.length) })
+              : t('admin.media.noRefsDesc')
+        }
+        confirmLabel={
+          refs.length > 0
+            ? (refResolution === 'replace' ? t('admin.media.replaceDeleteBtn') : t('admin.media.stripDeleteBtn'))
+            : t('admin.media.deleteMediaBtn')
+        }
         isPermanent
         disableConfirm={scanningRefs || (refs.length > 0 && refResolution === 'replace'&& !replacementUrl.trim())}
         extraContent={
@@ -800,12 +835,12 @@ export function MediaManagement() {
             <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl space-y-3 text-xs">
               <div className="flex items-start gap-2 text-amber-800 font-bold">
                 <AlertTriangle size={16} className="flex-shrink-0 mt-0.5 text-amber-600"/>
-                <span>Referenced in {refs.length} place(s):</span>
+                <span>{t('admin.media.refsWarning', { count: formatNumber(refs.length) })}</span>
               </div>
               <ul className="space-y-1 text-amber-900 list-disc list-inside max-h-24 overflow-y-auto">
                 {refs.map((r, idx) => (
                   <li key={idx} className="truncate">
-                    <span className="uppercase font-bold text-[10px]">[{r.collection}]</span> {r.title}
+                    <span className="uppercase font-bold text-[10px]">[{translateModuleLabel(language, r.collection)}]</span> {r.title}
                   </li>
                 ))}
               </ul>
@@ -815,18 +850,18 @@ export function MediaManagement() {
                     type="radio" checked={refResolution === 'remove'}
                     onChange={() => setRefResolution('remove')}
                   />
-                  Safely clear broken references from referencing records
+                  {t('admin.media.stripRefs')}
                 </label>
                 <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
                   <input
                     type="radio" checked={refResolution === 'replace'}
                     onChange={() => setRefResolution('replace')}
                   />
-                  Replace with another Media URL across all references
+                  {t('admin.media.replaceRefs')}
                 </label>
                 {refResolution === 'replace'&& (
                   <input
-                    type="text" placeholder="https://... replacement asset URL" value={replacementUrl}
+                    type="text" placeholder={t('admin.media.replaceUrlPh')} value={replacementUrl}
                     onChange={e => setReplacementUrl(e.target.value)}
                     className="w-full p-2.5 bg-white border border-amber-300 rounded-xl text-xs font-mono"/>
                 )}
@@ -840,8 +875,10 @@ export function MediaManagement() {
         isOpen={bulkDeleteOpen}
         onClose={() => setBulkDeleteOpen(false)}
         onConfirm={handleConfirmBulkDelete}
-        title={`Delete ${selectedIds.size} Selected Media Files?`}
-        description="Unused selected media files will be permanently deleted. Any files currently referenced by published content will be skipped so you can replace or clear their references safely." confirmLabel="Delete Unused Media" isPermanent
+        title={t('admin.media.deleteBulkTitle', { count: formatNumber(selectedIds.size) })}
+        description={t('admin.media.deleteBulkDesc')}
+        confirmLabel={t('admin.media.deleteBulkBtn')}
+        isPermanent
       />
     </div>
   );

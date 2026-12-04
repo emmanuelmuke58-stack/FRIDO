@@ -57,7 +57,7 @@ export interface Opportunity extends SoftDeleteMetadata {
   applicationInstructions?: string; // Rich text
   applyUrl: string;
   applyEmail?: string;
-  status: 'active'| 'draft'| 'expired'| 'deleted';
+  status: 'active'| 'draft'| 'archived'| 'expired'| 'deleted';
   views: number;
   clicks: number;
   createdAt: string;

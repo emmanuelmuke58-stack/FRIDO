@@ -24,12 +24,15 @@ import { cn, generateSlug, safeDate, safeFormatDate, extractErrorMessage, stripU
 import { invalidatePublicCache } from '../../lib/publicData';
 import { isAfter } from 'date-fns';
 import { NavLink } from 'react-router-dom';
+import { useLanguage } from '../../lib/LanguageContext';
+import { translateCategory, translateStatus } from '../../lib/i18n';
 
 const DEFAULT_NEWS_CATEGORIES = ['News', 'Economy', 'Infrastructure', 'Updates', 'Business', 'Technology', 'International'];
 const PAGE_SIZE = 15;
 
 export function NewsManagement() {
   const { userProfile } = useAdminAuth();
+  const { t, language, formatDate, formatNumber } = useLanguage();
   const [allNews, setAllNews] = React.useState<NewsItem[]>([]);
   const [categories, setCategories] = React.useState<string[]>(DEFAULT_NEWS_CATEGORIES);
   const [loading, setLoading] = React.useState(true);
@@ -64,7 +67,7 @@ export function NewsManagement() {
       setCategories(Array.from(new Set([...DEFAULT_NEWS_CATEGORIES, ...customCats])));
     } catch (e) {
       console.error(e);
-      setFeedback({ type: 'error', message: 'Failed to load articles.'});
+      setFeedback({ type: 'error', message: t('admin.news.loadErr') });
     } finally {
       setLoading(false);
     }
@@ -79,17 +82,19 @@ export function NewsManagement() {
 
   const handleSave = async (requestedStatus: 'published'| 'draft'= 'published') => {
     if (!currentArticle.headline?.trim()) {
-      setFeedback({ type: 'error', message: 'Headline is required.'});
+      setFeedback({ type: 'error', message: t('admin.news.headlineRequired') });
       return;
     }
 
     try {
       const { id, ...rest } = currentArticle;
-      const publishedAt = rest.publishedAt || new Date().toISOString();
+      const isEdit = Boolean(id);
+      const emptyOpt = isEdit ? null : undefined;
+      const publishedAt = (rest.publishedAt || new Date().toISOString()).slice(0, 64);
       const parsedPub = safeDate(publishedAt);
       const isFuture = parsedPub ? isAfter(parsedPub, new Date()) : false;
       const finalStatus = requestedStatus === 'published'&& isFuture ? 'scheduled': requestedStatus;
-      const resolvedAuthorId = rest.authorId || auth.currentUser?.uid || null;
+      const resolvedAuthorId = (rest.authorId || auth.currentUser?.uid || '').slice(0, 128) || emptyOpt;
 
       const resolvedAuthorAvatar =
         rest.authorAvatar !== undefined
@@ -102,23 +107,42 @@ export function NewsManagement() {
         .filter((rid): rid is string => typeof rid === 'string' && rid.trim().length > 0 && rid !== id)
         .slice(0, 10);
 
+      const cleanTags = Array.isArray(rest.tags)
+        ? rest.tags
+            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+            .map((t) => t.trim().slice(0, 60))
+            .slice(0, 15)
+        : undefined;
+
+      const cleanSummary = (rest.summary || '').trim().slice(0, 1000);
+      const cleanSubtitle = (rest.subtitle || '').trim().slice(0, 500);
+      const cleanImageUrl = (rest.imageUrl || '').trim().slice(0, 2000);
+      const cleanImageCaption = (rest.imageCaption || '').trim().slice(0, 500);
+      const cleanSeoTitle = (rest.seoTitle || '').trim().slice(0, 120);
+      const cleanSeoDesc = (rest.seoDescription || '').trim().slice(0, 250);
+      const cleanAvatar = (resolvedAuthorAvatar || '').trim().slice(0, 2000);
+
       const data = stripUndefined({
-        ...rest,
         headline: currentArticle.headline.trim().slice(0, 200),
+        subtitle: cleanSubtitle || emptyOpt,
         slug: generateSlug(rest.slug || currentArticle.headline).slice(0, 200),
-        content: rest.content || '<p></p>',
-        summary: (rest.summary || '').slice(0, 1000),
-        status: finalStatus,
-        category: (rest.category || 'News').slice(0, 100),
-        language: rest.language || 'English',
+        summary: cleanSummary || (isEdit ? '' : undefined),
+        content: (rest.content || '<p></p>').slice(0, 200000),
+        imageUrl: cleanImageUrl || emptyOpt,
+        imageCaption: cleanImageCaption || emptyOpt,
         publishedAt,
-        author: (rest.author || userProfile?.displayName || auth.currentUser?.displayName || auth.currentUser?.email || 'Admin').slice(0, 120),
+        category: (rest.category || 'News').trim().slice(0, 100) || 'News',
+        language: rest.language === 'Kinyarwanda' ? 'Kinyarwanda' : 'English',
+        status: finalStatus,
+        author: (rest.author || userProfile?.displayName || auth.currentUser?.displayName || auth.currentUser?.email || 'Admin').trim().slice(0, 120) || 'Admin',
         authorId: resolvedAuthorId,
-        authorAvatar: resolvedAuthorAvatar ? resolvedAuthorAvatar.slice(0, 2000) : undefined,
-        views: Math.max(0, Math.floor(Number(rest.views) || 0)),
+        authorAvatar: cleanAvatar || emptyOpt,
         featured: Boolean(rest.featured),
-        imageUrl: (rest.imageUrl ?? '').slice(0, 2000),
-        relatedArticleIds,
+        views: Math.max(0, Math.floor(Number(rest.views) || 0)),
+        tags: cleanTags && cleanTags.length > 0 ? cleanTags : emptyOpt,
+        seoTitle: cleanSeoTitle || emptyOpt,
+        seoDescription: cleanSeoDesc || emptyOpt,
+        relatedArticleIds: relatedArticleIds.length > 0 ? relatedArticleIds : emptyOpt,
       });
 
       if (id) {
@@ -130,11 +154,11 @@ export function NewsManagement() {
       }
       invalidatePublicCache();
       setEditorMode('list');
-      setFeedback({ type: 'success', message: `Article "${data.headline}" saved.` });
+      setFeedback({ type: 'success', message: t('admin.news.savedMsg', { title: data.headline }) });
       fetchData();
     } catch (e: any) {
       console.error(e);
-      setFeedback({ type: 'error', message: extractErrorMessage(e, 'Failed to save article.') });
+      setFeedback({ type: 'error', message: extractErrorMessage(e, t('admin.news.saveErr')) });
     }
   };
 
@@ -144,10 +168,16 @@ export function NewsManagement() {
       await updateDoc(doc(db, 'news', item.id), { status: newStatus });
       invalidatePublicCache();
       await logActivity('news', newStatus === 'published'? 'publish': 'edit', `Set article "${item.headline}" to ${newStatus}`, item.id);
-      setFeedback({ type: 'success', message: `Article "${item.headline}" is now ${newStatus}.` });
+      setFeedback({
+        type: 'success',
+        message: t('admin.news.statusMsg', {
+          title: item.headline,
+          status: translateStatus(language, newStatus),
+        }),
+      });
       fetchData();
     } catch (e: any) {
-      setFeedback({ type: 'error', message: extractErrorMessage(e, 'Failed to update article status.') });
+      setFeedback({ type: 'error', message: extractErrorMessage(e, t('admin.news.statusErr')) });
     }
   };
 
@@ -158,14 +188,14 @@ export function NewsManagement() {
         await permanentDeleteRecord('news', deleteTarget.id, deleteTarget.headline, 'news', reason);
         setFeedback({
           type: 'success',
-          message: `Article "${deleteTarget.headline}" was permanently deleted.`,
+          message: t('admin.news.permDeletedMsg', { title: deleteTarget.headline }),
         });
       } else {
         await softDeleteRecord('news', deleteTarget.id, deleteTarget.status, deleteTarget.headline, 'news', reason);
         setFeedback({
           type: 'success',
-          message: `Article "${deleteTarget.headline}" was moved to Trash and removed from the public website.`,
-          actionLabel: 'View Deleted Articles',
+          message: t('admin.news.movedToTrashMsg', { title: deleteTarget.headline }),
+          actionLabel: t('admin.news.viewDeleted'),
           onAction: () => {
             setStatusFilter('deleted');
             setSelectedIds(new Set());
@@ -181,7 +211,7 @@ export function NewsManagement() {
       });
       await fetchData();
     } catch (e: any) {
-      const msg = extractErrorMessage(e, 'Permission denied deleting this article.');
+      const msg = extractErrorMessage(e, t('admin.news.deletePermDenied'));
       setFeedback({ type: 'error', message: msg });
       throw new Error(msg);
     }
@@ -192,11 +222,11 @@ export function NewsManagement() {
       await restoreRecord('news', item.id, 'draft', item.previousStatus, item.headline, 'news');
       setFeedback({
         type: 'success',
-        message: `Restored "${item.headline}" back to active articles.`,
+        message: t('admin.news.restoredMsg', { title: item.headline }),
       });
       await fetchData();
     } catch (e: any) {
-      setFeedback({ type: 'error', message: extractErrorMessage(e, 'Failed to restore article.') });
+      setFeedback({ type: 'error', message: extractErrorMessage(e, t('admin.news.restoreFail')) });
     }
   };
 
@@ -204,11 +234,11 @@ export function NewsManagement() {
     if (!permDeleteTarget) return;
     try {
       await permanentDeleteRecord('news', permDeleteTarget.id, permDeleteTarget.headline, 'news', reason);
-      setFeedback({ type: 'success', message: `Permanently deleted "${permDeleteTarget.headline}".` });
+      setFeedback({ type: 'success', message: t('admin.news.permDeletedSimple', { title: permDeleteTarget.headline }) });
       setPermDeleteTarget(null);
       await fetchData();
     } catch (e: any) {
-      const msg = extractErrorMessage(e, 'Failed to permanently delete article.');
+      const msg = extractErrorMessage(e, t('admin.news.permDeleteFail'));
       setFeedback({ type: 'error', message: msg });
       throw new Error(msg);
     }
@@ -217,7 +247,7 @@ export function NewsManagement() {
   const sourceList = statusFilter === 'deleted'? deletedNews : activeNews;
   const filteredNews = sourceList.filter(n => {
     const matchesSearch =
-      n.headline.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (n.headline || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (n.deletedByName || '').toLowerCase().includes(searchTerm.toLowerCase());
     if (statusFilter === 'deleted') return matchesSearch;
     const matchesStatus = statusFilter === 'all'|| n.status === statusFilter;
@@ -234,7 +264,7 @@ export function NewsManagement() {
 
     if (statusFilter === 'deleted'|| isPermanentDelete) {
       if (!allowPermanent) {
-        const msg = 'Only Super Administrators can permanently delete articles.';
+        const msg = t('admin.news.onlySuperAdminPerm');
         setFeedback({ type: 'error', message: msg });
         throw new Error(msg);
       }
@@ -246,11 +276,11 @@ export function NewsManagement() {
       );
       setFeedback({
         type: res.failed > 0 ? (res.succeeded > 0 ? 'warning': 'error') : 'success',
-        message: `Permanently deleted ${res.succeeded} article(s).${res.failed > 0 ? ` ${res.failed} failed.` : ''}`,
+        message: `${t('admin.news.bulkPermDeleted', { count: res.succeeded })}${res.failed > 0 ? ` ${t('admin.news.bulkFailedCount', { count: res.failed })}` : ''}`,
         details: res.errors,
       });
       if (res.succeeded === 0 && res.failed > 0) {
-        throw new Error(res.errors[0] || 'Failed to delete selected articles.');
+        throw new Error(res.errors[0] || t('admin.news.bulkDeleteFail'));
       }
       setSelectedIds(new Set());
       await fetchData();
@@ -261,7 +291,7 @@ export function NewsManagement() {
     const unauthorizedCount = selectedItems.length - authorized.length;
 
     if (authorized.length === 0) {
-      const msg = 'You do not have permission to delete any of the selected articles.';
+      const msg = t('admin.news.bulkNoPerm');
       setFeedback({ type: 'error', message: msg });
       throw new Error(msg);
     }
@@ -275,21 +305,21 @@ export function NewsManagement() {
 
     const details = [...res.errors];
     if (unauthorizedCount > 0) {
-      details.push(`${unauthorizedCount} article(s) skipped due to editor ownership restrictions.`);
+      details.push(t('admin.news.bulkSkippedEditor', { count: unauthorizedCount }));
     }
 
     setFeedback({
       type: res.failed > 0 || unauthorizedCount > 0 ? (res.succeeded > 0 ? 'warning': 'error') : 'success',
-      message: `Moved ${res.succeeded} article(s) to Trash.${res.failed + unauthorizedCount > 0 ? ` ${res.failed + unauthorizedCount} skipped/failed.` : ''}`,
+      message: `${t('admin.news.bulkMovedToTrash', { count: res.succeeded })}${res.failed + unauthorizedCount > 0 ? ` ${t('admin.news.bulkSkippedCount', { count: res.failed + unauthorizedCount })}` : ''}`,
       details,
-      actionLabel: res.succeeded > 0 ? 'View Deleted Articles': undefined,
+      actionLabel: res.succeeded > 0 ? t('admin.news.viewDeleted') : undefined,
       onAction: res.succeeded > 0 ? () => {
         setStatusFilter('deleted');
         setSelectedIds(new Set());
       } : undefined,
     });
     if (res.succeeded === 0 && res.failed > 0) {
-      throw new Error(res.errors[0] || 'Failed to move articles to Trash.');
+      throw new Error(res.errors[0] || t('admin.news.bulkTrashFail'));
     }
     setSelectedIds(new Set());
     await fetchData();
@@ -300,25 +330,28 @@ export function NewsManagement() {
       <div className="space-y-6 sm:space-y-8 animate-in slide-in-from-right duration-500">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4 sm:pb-6">
           <div className="flex items-center gap-3 min-w-0">
-            <button onClick={() => setEditorMode('list')} className="min-w-[40px] min-h-[40px] p-2 hover:bg-slate-100 rounded-full transition-all flex-shrink-0">
+            <button onClick={() => setEditorMode('list')} aria-label={t('admin.opps.backToList')} className="min-w-[40px] min-h-[40px] p-2 hover:bg-slate-100 rounded-full transition-all flex-shrink-0">
               <ChevronLeft size={24} />
             </button>
             <h1 className="text-xl sm:text-2xl font-bold text-[#102B4E] truncate">
-              {currentArticle.id ? 'Edit Article': 'Create New Article'}
+              {currentArticle.id ? t('admin.news.editHeading') : t('admin.news.createHeading')}
             </h1>
           </div>
           <div className="flex flex-wrap gap-2.5 sm:gap-3 w-full sm:w-auto">
             <button
               onClick={() => handleSave('draft')}
               className="flex-1 sm:flex-none min-h-[44px] px-4 sm:px-6 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-50 transition-all">
-              Save Draft
+              {t('admin.news.saveDraft')}
             </button>
             <button
               onClick={() => handleSave('published')}
               className="flex-1 sm:flex-none min-h-[44px] px-4 sm:px-6 py-2.5 bg-teal-500 hover:bg-teal-600 text-white rounded-xl text-sm font-bold transition-all shadow-lg shadow-teal-500/20 flex items-center justify-center gap-2">
               <Save size={18} />
               {currentArticle.publishedAt && safeDate(currentArticle.publishedAt) && isAfter(safeDate(currentArticle.publishedAt)!, new Date())
-                ? 'Schedule Publication': currentArticle.id ? 'Update & Publish': 'Publish Article'}
+                ? t('admin.news.schedulePub')
+                : currentArticle.id
+                  ? t('admin.news.updatePublish')
+                  : t('admin.news.publishArticle')}
             </button>
           </div>
         </div>
@@ -328,77 +361,77 @@ export function NewsManagement() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8">
           <div className="lg:col-span-2 min-w-0 space-y-6">
             <div className="space-y-2 bg-white p-4 sm:p-6 rounded-2xl border border-slate-100 shadow-sm">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Headline</label>
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.news.headlineLabel')}</label>
               <input
-                type="text" className="w-full text-xl sm:text-2xl md:text-3xl font-bold border-none focus:outline-none focus:ring-0 placeholder:text-slate-300 px-0 py-1" placeholder="Enter article headline..." value={currentArticle.headline || ''}
+                type="text" className="w-full text-xl sm:text-2xl md:text-3xl font-bold border-none focus:outline-none focus:ring-0 placeholder:text-slate-300 px-0 py-1" placeholder={t('admin.news.headlinePlaceholder')} value={currentArticle.headline || ''}
                 onChange={e => {
                   const headline = e.target.value;
                   setCurrentArticle({ ...currentArticle, headline, slug: generateSlug(headline) });
                 }}
               />
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block pt-3">Subtitle / Lead Paragraph</label>
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block pt-3">{t('admin.news.subtitleLabel')}</label>
               <input
-                type="text" className="w-full text-sm sm:text-base text-slate-600 border-none focus:outline-none focus:ring-0 placeholder:text-slate-300 px-0 py-1" placeholder="Optional article subtitle..." value={currentArticle.subtitle || ''}
+                type="text" className="w-full text-sm sm:text-base text-slate-600 border-none focus:outline-none focus:ring-0 placeholder:text-slate-300 px-0 py-1" placeholder={t('admin.news.subtitlePlaceholder')} value={currentArticle.subtitle || ''}
                 onChange={e => setCurrentArticle({ ...currentArticle, subtitle: e.target.value })}
               />
             </div>
 
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Article Body</label>
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.news.bodyLabel')}</label>
                 {currentArticle.content && (
                   <button
                     type="button" onClick={() => setCurrentArticle({ ...currentArticle, content: ''})}
                     className="text-xs font-bold text-red-500 hover:underline flex items-center gap-1">
-                    <Trash2 size={12} /> Clear Body Content
+                    <Trash2 size={12} /> {t('admin.news.clearBody')}
                   </button>
                 )}
               </div>
               <RichTextEditor
                 value={currentArticle.content || ''}
                 onChange={content => setCurrentArticle({ ...currentArticle, content })}
-                placeholder="Write your complete article here. Add unlimited paragraphs, headings, images..."/>
+                placeholder={t('admin.news.bodyPlaceholder')}/>
             </div>
           </div>
 
           <div className="min-w-0 space-y-6">
             <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-100 shadow-sm space-y-6">
               <h3 className="font-bold text-slate-900 flex items-center gap-2">
-                <Layout size={18} className="text-teal-500"/> Publishing Settings
+                <Layout size={18} className="text-teal-500"/> {t('admin.news.pubSettings')}
               </h3>
 
               <div className="space-y-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Category</label>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.news.categoryLabel')}</label>
                   <select
                     className="w-full p-3 bg-slate-50 border border-slate-100 rounded-lg text-sm" value={currentArticle.category || 'News'}
                     onChange={e => setCurrentArticle({ ...currentArticle, category: e.target.value })}
                   >
                     {categories.map(c => (
-                      <option key={c} value={c}>{c}</option>
+                      <option key={c} value={c}>{translateCategory(language, c)}</option>
                     ))}
                   </select>
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Language</label>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.news.languageLabel')}</label>
                   <div className="flex gap-2">
-                    {['Kinyarwanda', 'English'].map(l => (
+                    {(['Kinyarwanda', 'English'] as const).map(l => (
                       <button
                         type="button" key={l}
-                        onClick={() => setCurrentArticle({ ...currentArticle, language: l as any })}
+                        onClick={() => setCurrentArticle({ ...currentArticle, language: l })}
                         className={cn(
                           "flex-1 py-2 rounded-lg border text-xs font-bold transition-all",
                           currentArticle.language === l ? "bg-[#083D91] text-white border-[#083D91]": "bg-slate-50 text-slate-500 border-transparent hover:border-slate-200")}
                       >
-                        {l}
+                        {l === 'Kinyarwanda' ? t('language.rw') : t('language.en')}
                       </button>
                     ))}
                   </div>
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">URL Slug</label>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.news.slugLabel')}</label>
                   <input
                     type="text" className="w-full p-3 bg-slate-50 border border-slate-100 rounded-lg text-sm font-mono" value={currentArticle.slug || ''}
                     onChange={e => setCurrentArticle({ ...currentArticle, slug: generateSlug(e.target.value) })}
@@ -406,7 +439,7 @@ export function NewsManagement() {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Publication Date</label>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.news.pubDateLabel')}</label>
                   <div className="relative">
                     <Clock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                     <input
@@ -418,14 +451,14 @@ export function NewsManagement() {
                       }}
                     />
                   </div>
-                  <p className="text-[10px] text-slate-400 mt-1 italic">Set a future date to schedule publication.</p>
+                  <p className="text-[10px] text-slate-400 mt-1 italic">{t('admin.news.scheduleHint')}</p>
                 </div>
               </div>
             </div>
 
             <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm space-y-4">
               <h3 className="font-bold text-slate-900 flex items-center gap-2">
-                <ImageIcon size={18} className="text-teal-500"/> Featured Image
+                <ImageIcon size={18} className="text-teal-500"/> {t('admin.news.featuredImg')}
               </h3>
               <ImageUploadField
                 value={currentArticle.imageUrl || ''}
@@ -439,9 +472,9 @@ export function NewsManagement() {
                 }
               />
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Image Caption</label>
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.news.imgCaption')}</label>
                 <input
-                  type="text" placeholder="Photo caption..." className="w-full p-3 bg-slate-50 border border-slate-100 rounded-lg text-sm" value={currentArticle.imageCaption || ''}
+                  type="text" placeholder={t('admin.news.imgCaptionPlaceholder')} className="w-full p-3 bg-slate-50 border border-slate-100 rounded-lg text-sm" value={currentArticle.imageCaption || ''}
                   onChange={e => setCurrentArticle({ ...currentArticle, imageCaption: e.target.value })}
                 />
               </div>
@@ -449,33 +482,33 @@ export function NewsManagement() {
 
             <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm space-y-6">
               <h3 className="font-bold text-slate-900 flex items-center gap-2">
-                <Globe size={18} className="text-teal-500"/> Introduction & Metadata
+                <Globe size={18} className="text-teal-500"/> {t('admin.news.introMeta')}
               </h3>
               <div className="space-y-4">
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                    Article Introduction / Excerpt
+                    {t('admin.news.excerptLabel')}
                   </label>
                   <textarea
-                    className="w-full p-3 bg-slate-50 border border-slate-100 rounded-lg text-sm h-28 resize-none" placeholder="Brief introduction displayed beside featured image..." value={currentArticle.summary || ''}
+                    className="w-full p-3 bg-slate-50 border border-slate-100 rounded-lg text-sm h-28 resize-none" placeholder={t('admin.news.excerptPlaceholder')} value={currentArticle.summary || ''}
                     onChange={e => setCurrentArticle({ ...currentArticle, summary: e.target.value })}
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Tags (comma-separated)</label>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.news.tagsLabel')}</label>
                   <div className="relative">
                     <Tag className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
                     <input
-                      type="text" placeholder="economy, kigali, jobs" className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-100 rounded-lg text-sm" value={(currentArticle.tags || []).join(', ')}
+                      type="text" placeholder={t('admin.news.tagsPlaceholder')} className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-100 rounded-lg text-sm" value={(currentArticle.tags || []).join(', ')}
                       onChange={e => setCurrentArticle({
                         ...currentArticle,
-                        tags: e.target.value.split(',').map(t => t.trim()).filter(Boolean).slice(0, 10)
+                        tags: e.target.value.split(',').map(tagItem => tagItem.trim()).filter(Boolean).slice(0, 10)
                       })}
                     />
                   </div>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-slate-700">Featured Article</span>
+                  <span className="text-sm font-medium text-slate-700">{t('admin.news.featuredArticle')}</span>
                   <button
                     type="button" onClick={() => setCurrentArticle({ ...currentArticle, featured: !currentArticle.featured })}
                     className={cn(
@@ -490,21 +523,21 @@ export function NewsManagement() {
 
             <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm space-y-4">
               <h3 className="font-bold text-slate-900 flex items-center gap-2">
-                <User size={18} className="text-teal-500"/> Author Information
+                <User size={18} className="text-teal-500"/> {t('admin.news.authorInfo')}
               </h3>
               <div className="space-y-3">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Author Name</label>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.news.authorName')}</label>
                   <input
                     type="text"
-                    placeholder={userProfile?.displayName || auth.currentUser?.displayName || 'Editorial Team'}
+                    placeholder={userProfile?.displayName || auth.currentUser?.displayName || t('admin.news.editorialTeam')}
                     className="w-full p-3 bg-slate-50 border border-slate-100 rounded-lg text-sm"
                     value={currentArticle.author || ''}
                     onChange={e => setCurrentArticle({ ...currentArticle, author: e.target.value })}
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Author Profile Photo</label>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.news.authorPhoto')}</label>
                   <ImageUploadField
                     value={currentArticle.authorAvatar || ''}
                     kind="avatar"
@@ -517,17 +550,17 @@ export function NewsManagement() {
 
             <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="font-bold text-slate-900 text-sm">Related Articles</h3>
+                <h3 className="font-bold text-slate-900 text-sm">{t('admin.news.relatedTitle')}</h3>
                 <span className="text-[11px] font-bold text-slate-400">
-                  {(currentArticle.relatedArticleIds || []).length}/6 selected
+                  {t('admin.news.selectedFraction', { count: formatNumber((currentArticle.relatedArticleIds || []).length) })}
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Optional: Select specific articles to prioritize in the Related Articles section.
+                {t('admin.news.relatedHint')}
               </p>
               <input
                 type="search"
-                placeholder="Search articles to link..."
+                placeholder={t('admin.news.searchRelated')}
                 value={relatedSearch}
                 onChange={e => setRelatedSearch(e.target.value)}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-100 rounded-lg text-xs"
@@ -575,16 +608,16 @@ export function NewsManagement() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">News Management</h1>
-          <p className="text-sm sm:text-base text-slate-500 mt-1">Manage articles, drafts, scheduled posts, and inspect or restore deleted articles.</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">{t('admin.news.title')}</h1>
+          <p className="text-sm sm:text-base text-slate-500 mt-1">{t('admin.news.subtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <NavLink
             to="/admin/trash" className="min-h-[44px] px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50 flex items-center gap-2">
-            <Trash2 size={16} /> Trash
+            <Trash2 size={16} /> {t('admin.opps.trashBtn')}
             {deletedNews.length > 0 && (
               <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-red-100 text-red-700">
-                {deletedNews.length}
+                {formatNumber(deletedNews.length)}
               </span>
             )}
           </NavLink>
@@ -594,7 +627,7 @@ export function NewsManagement() {
               setEditorMode('edit');
             }}
             className="flex-1 sm:flex-none min-h-[44px] bg-teal-500 hover:bg-teal-600 text-white px-5 sm:px-6 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-lg transition-all">
-            <Plus size={20} /> Create Article
+            <Plus size={20} /> {t('admin.news.createBtn')}
           </button>
         </div>
       </div>
@@ -605,7 +638,7 @@ export function NewsManagement() {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
           <input
-            type="text" placeholder="Search articles..." className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:outline-none" value={searchTerm}
+            type="text" placeholder={t('admin.news.searchPlaceholder')} className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:outline-none" value={searchTerm}
             onChange={e => { setSearchTerm(e.target.value); setCurrentPage(1); setSelectedIds(new Set()); }}
           />
         </div>
@@ -621,7 +654,11 @@ export function NewsManagement() {
                   : (s === 'deleted'? "bg-red-50 text-red-600 hover:bg-red-100": "bg-slate-50 text-slate-500 hover:bg-slate-100")
               )}
             >
-              {s === 'deleted'? `Deleted (${deletedNews.length})` : s}
+              {s === 'deleted'
+                ? t('admin.news.deletedTab', { count: formatNumber(deletedNews.length) })
+                : s === 'all'
+                  ? t('common.all')
+                  : translateStatus(language, s)}
             </button>
           ))}
         </div>
@@ -640,13 +677,13 @@ export function NewsManagement() {
         onSelectAllFiltered={() => setSelectedIds(new Set(filteredNews.map(n => n.id)))}
         onClearSelection={() => setSelectedIds(new Set())}
         onBulkDelete={() => setBulkDeleteOpen(true)}
-        bulkDeleteLabel={statusFilter === 'deleted'? 'Permanently Delete': 'Delete Selected'}
+        bulkDeleteLabel={statusFilter === 'deleted'? t('admin.opps.bulkPermLabel') : t('admin.opps.bulkDeleteLabel')}
         canDelete={statusFilter === 'deleted'? allowPermanent : true}
       />
 
       <div className="grid grid-cols-1 gap-4">
         {loading ? (
-          <div className="bg-white p-12 rounded-2xl text-center text-slate-400">Loading articles...</div>
+          <div className="bg-white p-12 rounded-2xl text-center text-slate-400">{t('admin.news.loading')}</div>
         ) : paginatedNews.map(item => {
           const isDeleted = item.status === 'deleted';
           const allowDelete = canSoftDeleteContent(userProfile, 'News', item.authorId);
@@ -671,21 +708,21 @@ export function NewsManagement() {
                   <h3 className="font-bold text-[#102B4E] line-clamp-2 sm:line-clamp-1">{item.headline}</h3>
                   {isDeleted ? (
                     <p className="text-xs text-red-600 mt-1 font-medium">
-                      Deleted {safeFormatDate(item.deletedAt, 'MMM dd, yyyy HH:mm')}
-                      {item.deletedByName ? ` by ${item.deletedByName}` : ''}
-                      {item.deleteReason ? ` • Reason: ${item.deleteReason}` : ''}
+                      {t('admin.news.deletedMeta', { date: formatDate(item.deletedAt, 'datetime') })}
+                      {item.deletedByName ? ` ${t('admin.news.deletedBy', { name: item.deletedByName })}` : ''}
+                      {item.deleteReason ? ` • ${t('admin.opps.reasonPrefix', { reason: item.deleteReason })}` : ''}
                     </p>
                   ) : (
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
                       <span className="flex items-center gap-1"><User size={10} /> {item.author}</span>
-                      <span className="flex items-center gap-1"><Clock size={10} /> {safeFormatDate(item.publishedAt, 'MMM dd, yyyy')}</span>
-                      <span>{item.views || 0} Views</span>
+                      <span className="flex items-center gap-1"><Clock size={10} /> {formatDate(item.publishedAt, 'medium')}</span>
+                      <span>{t('admin.opps.viewsShort', { count: formatNumber(item.views || 0) })}</span>
                       <span className={cn(
                         "px-2 py-0.5 rounded",
                         item.status === 'published'? "bg-emerald-50 text-emerald-600":
                         item.status === 'scheduled'? "bg-blue-50 text-blue-600":
                         "bg-amber-50 text-amber-600")}>
-                        {item.status}
+                        {translateStatus(language, item.status)}
                       </span>
                     </div>
                   )}
@@ -698,14 +735,14 @@ export function NewsManagement() {
                       <button
                         onClick={() => handleRestore(item)}
                         className="min-h-[38px] px-3 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg inline-flex items-center gap-1 transition-all">
-                        <RotateCcw size={14} /> Restore
+                        <RotateCcw size={14} /> {t('admin.opps.restore')}
                       </button>
                     )}
                     {allowPermanent && (
                       <button
                         onClick={() => setPermDeleteTarget(item)}
                         className="min-h-[38px] px-3 py-1.5 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg inline-flex items-center gap-1 transition-all">
-                        <Trash2 size={14} /> Delete Forever
+                        <Trash2 size={14} /> {t('admin.opps.deleteForever')}
                       </button>
                     )}
                   </>
@@ -713,20 +750,20 @@ export function NewsManagement() {
                   <>
                     <button
                       onClick={() => togglePublish(item)}
-                      className="min-w-[38px] min-h-[38px] p-2 text-slate-400 hover:text-[#083D91] transition-colors rounded-lg hover:bg-slate-50" title={item.status === 'published'? 'Unpublish': 'Publish'}
+                      className="min-w-[38px] min-h-[38px] p-2 text-slate-400 hover:text-[#083D91] transition-colors rounded-lg hover:bg-slate-50" title={item.status === 'published'? t('admin.opps.unpublishShort') : t('admin.opps.publishShort')}
                     >
                       {item.status === 'published'? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
                     <button
                       onClick={() => { setCurrentArticle(item); setEditorMode('edit'); }}
-                      className="min-h-[38px] px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-teal-600 hover:bg-teal-50 rounded-lg inline-flex items-center gap-1 transition-all" title="Edit">
-                      <Edit size={15} /> Edit
+                      className="min-h-[38px] px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-teal-600 hover:bg-teal-50 rounded-lg inline-flex items-center gap-1 transition-all" title={t('common.edit')}>
+                      <Edit size={15} /> {t('common.edit')}
                     </button>
                     {allowDelete && (
                       <button
                         onClick={() => setDeleteTarget(item)}
-                        className="min-h-[38px] px-3 py-1.5 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg inline-flex items-center gap-1 transition-all" title="Delete Article">
-                        <Trash2 size={15} /> Delete
+                        className="min-h-[38px] px-3 py-1.5 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg inline-flex items-center gap-1 transition-all" title={t('common.delete')}>
+                        <Trash2 size={15} /> {t('common.delete')}
                       </button>
                     )}
                   </>
@@ -737,7 +774,7 @@ export function NewsManagement() {
         })}
         {!loading && filteredNews.length === 0 && (
           <div className="bg-white p-16 rounded-2xl border border-slate-100 text-center text-slate-400 italic">
-            {statusFilter === 'deleted'? 'No deleted articles in Trash.': 'No articles match your filter.'}
+            {statusFilter === 'deleted'? t('admin.news.emptyDeleted') : t('admin.news.emptyFiltered')}
           </div>
         )}
       </div>
@@ -752,7 +789,7 @@ export function NewsManagement() {
                 "min-w-[40px] min-h-[40px] px-2 rounded-xl text-xs font-bold transition-all",
                 p === safePage ? "bg-[#083D91] text-white": "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50")}
             >
-              {p}
+              {formatNumber(p)}
             </button>
           ))}
         </div>
@@ -762,16 +799,16 @@ export function NewsManagement() {
         isOpen={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleConfirmSingleDelete}
-        title="Delete Article?" itemName={deleteTarget?.headline}
-        description="This action removes the article from the public website and moves it to Trash (visible under the Deleted tab & Recycle Bin)." confirmLabel="Move to Trash" allowPermanentOption={allowPermanent}
+        title={t('admin.news.modalSingleTitle')} itemName={deleteTarget?.headline}
+        description={t('admin.news.modalSingleDesc')} confirmLabel={t('admin.opps.modalMoveTrash')} allowPermanentOption={allowPermanent}
       />
 
       <DeleteConfirmModal
         isOpen={Boolean(permDeleteTarget)}
         onClose={() => setPermDeleteTarget(null)}
         onConfirm={handleConfirmPermanentFromDeleted}
-        title="Permanently Delete Article?" itemName={permDeleteTarget?.headline}
-        description="This article will be permanently erased from Firestore and cannot be restored." confirmLabel="Delete Forever" isPermanent
+        title={t('admin.news.modalPermTitle')} itemName={permDeleteTarget?.headline}
+        description={t('admin.news.modalPermDesc')} confirmLabel={t('admin.opps.deleteForever')} isPermanent
         requireTypeDelete
       />
 
@@ -779,11 +816,11 @@ export function NewsManagement() {
         isOpen={bulkDeleteOpen}
         onClose={() => setBulkDeleteOpen(false)}
         onConfirm={handleConfirmBulkDelete}
-        title={statusFilter === 'deleted'? `Permanently Delete ${selectedIds.size} Deleted Articles?`
-          : `Delete ${selectedIds.size} Selected Articles?`}
-        description={statusFilter === 'deleted'? `These ${selectedIds.size} trashed article(s) will be permanently erased from Firestore.`
-          : `Move ${selectedIds.size} selected article(s) to Trash? They will be removed from the public website immediately.`}
-        confirmLabel={statusFilter === 'deleted'? 'Delete Forever': `Move ${selectedIds.size} to Trash`}
+        title={statusFilter === 'deleted'? t('admin.news.modalBulkPermTitle', { count: formatNumber(selectedIds.size) })
+          : t('admin.news.modalBulkTrashTitle', { count: formatNumber(selectedIds.size) })}
+        description={statusFilter === 'deleted'? t('admin.news.modalBulkPermDesc', { count: formatNumber(selectedIds.size) })
+          : t('admin.news.modalBulkTrashDesc', { count: formatNumber(selectedIds.size) })}
+        confirmLabel={statusFilter === 'deleted'? t('admin.opps.deleteForever') : t('admin.news.modalBulkMoveBtn', { count: formatNumber(selectedIds.size) })}
         isPermanent={statusFilter === 'deleted'}
         allowPermanentOption={statusFilter !== 'deleted'&& allowPermanent}
         requireTypeDelete={statusFilter === 'deleted'|| selectedIds.size > 5}

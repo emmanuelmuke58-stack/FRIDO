@@ -4,23 +4,13 @@ import {
   Building2,
   MapPin,
   Calendar,
-  Briefcase,
-  GraduationCap,
-  ClipboardList,
-  Star,
 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { HomepageSectionConfig, Opportunity } from '@/src/types';
 import { useLanguage } from '@/src/lib/LanguageContext';
+import { localizeDefaultSettingText, translateCategory, translateSubCategory } from '@/src/lib/i18n';
 import { getOpportunityRoutePath } from '@/src/lib/publicData';
-import { safeFormatDate } from '@/src/lib/utils';
-
-const CATEGORY_ICON: Record<string, any> = {
-  Jobs: Briefcase,
-  Scholarships: GraduationCap,
-  Tenders: ClipboardList,
-  Others: Star,
-};
+import { CompanyLogo } from '@/src/components/ui/CompanyLogo';
 
 interface FeaturedOpportunitiesProps {
   config?: HomepageSectionConfig;
@@ -35,7 +25,7 @@ export function FeaturedOpportunitiesSection({
   featuredIds = [],
   loading,
 }: FeaturedOpportunitiesProps) {
-  const { t } = useLanguage();
+  const { language, t, formatDate } = useLanguage();
   const limit = config?.limit || 4;
   const featuredIdSet = React.useMemo(() => new Set(featuredIds), [featuredIds]);
 
@@ -51,11 +41,13 @@ export function FeaturedOpportunitiesSection({
       <div className="max-w-7xl mx-auto">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 mb-6 border-b border-slate-200">
           <div>
-            <h2 className="text-xl md:text-2xl font-bold text-[#102B4E]">
-              {config?.title || t('section.featured')}
+            <h2 className="text-xl md:text-2xl font-bold text-[#222c9c]">
+              {localizeDefaultSettingText(language, config?.title, 'section.featured')}
             </h2>
             {config?.description && (
-              <p className="text-xs md:text-sm text-slate-500 mt-1">{config.description}</p>
+              <p className="text-xs md:text-sm text-slate-500 mt-1">
+                {localizeDefaultSettingText(language, config.description)}
+              </p>
             )}
           </div>
           <NavLink
@@ -74,10 +66,10 @@ export function FeaturedOpportunitiesSection({
         ) : items.length === 0 ? (
           <div className="bg-[#F1F5F9] rounded-2xl p-8 text-center border border-slate-200/80">
             <p className="text-sm font-semibold text-[#102B4E] mb-2">
-              No featured opportunities are currently selected.
+              {t('section.featured.emptyTitle')}
             </p>
             <p className="text-xs text-slate-500 mb-4">
-              Administrators can feature active, non-expired listings from Website Management → Homepage.
+              {t('section.featured.emptyDesc')}
             </p>
             <NavLink
               to="/opportunities" className="inline-flex items-center gap-1.5 bg-[#083D91] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-[#07366D] transition-colors">
@@ -87,7 +79,6 @@ export function FeaturedOpportunitiesSection({
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {items.map((opp) => {
-              const Icon = CATEGORY_ICON[opp.category] || Star;
               const targetPath = getOpportunityRoutePath(opp);
               return (
                 <article
@@ -95,26 +86,22 @@ export function FeaturedOpportunitiesSection({
                   className="min-w-0 bg-white rounded-2xl border border-slate-200/90 p-5 shadow-sm hover:shadow-lg hover:border-[#14B8A6]/60 transition-all flex flex-col justify-between">
                   <div className="min-w-0">
                     <div className="flex items-start justify-between gap-3 mb-4">
-                      <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center p-2 flex-shrink-0 overflow-hidden">
-                        {opp.organizationLogo ? (
-                          <img
-                            src={opp.organizationLogo}
-                            alt={opp.organization}
-                            loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-contain" onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = 'none';
-                            }}
-                          />
-                        ) : (
-                          <Icon size={22} className="text-[#083D91]"/>
-                        )}
-                      </div>
+                      <CompanyLogo
+                        src={opp.organizationLogo}
+                        organization={opp.organization}
+                        category={opp.category}
+                        size="md"
+                        preferBuildingPlaceholder={false}
+                      />
                       <span className="text-[11px] font-bold uppercase tracking-wider text-[#14B8A6] text-right">
-                        {opp.subCategory || opp.category}
+                        {opp.subCategory
+                          ? translateSubCategory(language, opp.subCategory)
+                          : translateCategory(language, opp.category)}
                       </span>
                     </div>
 
-                    <h3 className="text-base font-bold text-[#102B4E] leading-snug mb-3 line-clamp-2">
-                      <NavLink to={targetPath} className="hover:text-[#083D91] transition-colors">
+                    <h3 className="text-base font-bold text-[#222c9c] leading-snug mb-3 line-clamp-2">
+                      <NavLink to={targetPath} className="hover:text-[#182075] transition-colors">
                         {opp.title}
                       </NavLink>
                     </h3>
@@ -126,12 +113,12 @@ export function FeaturedOpportunitiesSection({
                       </div>
                       <div className="flex items-center gap-2 min-w-0">
                         <MapPin size={13} className="text-slate-400 flex-shrink-0"/>
-                        <dd className="truncate">{opp.location || 'Rwanda'}</dd>
+                        <dd className="truncate">{opp.location || t('common.rwanda')}</dd>
                       </div>
                       <div className="flex items-center gap-2">
                         <Calendar size={13} className="text-slate-400 flex-shrink-0"/>
                         <dd className="font-medium">
-                          {t('card.deadline')}: {safeFormatDate(opp.deadline, 'dd MMM yyyy')}
+                          {t('card.deadline')}: {formatDate(opp.deadline, 'medium')}
                         </dd>
                       </div>
                     </dl>

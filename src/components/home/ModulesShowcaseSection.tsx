@@ -7,16 +7,20 @@ import {
   Download,
   FileText,
   Globe,
-  GraduationCap,
   MapPin,
-  Star,
 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { HomepageSectionConfig, Opportunity } from '@/src/types';
 import { useLanguage } from '@/src/lib/LanguageContext';
+import {
+  localizeDefaultSettingText,
+  translateCategory,
+  translateJobType,
+  translateSubCategory,
+} from '@/src/lib/i18n';
 import { getOpportunityRoutePath } from '@/src/lib/publicData';
 import { incrementCounter } from '@/src/lib/services';
-import { safeFormatDate } from '@/src/lib/utils';
+import { CompanyLogo } from '@/src/components/ui/CompanyLogo';
 
 function filterBySectionCats(items: Opportunity[], config?: HomepageSectionConfig): Opportunity[] {
   const limit = config?.limit || 4;
@@ -38,7 +42,7 @@ export function ScholarshipsSection({
   scholarships: Opportunity[];
   loading?: boolean;
 }) {
-  const { t } = useLanguage();
+  const { language, t, formatDate } = useLanguage();
   const items = React.useMemo(() => filterBySectionCats(scholarships, config), [scholarships, config]);
 
   return (
@@ -46,11 +50,13 @@ export function ScholarshipsSection({
       <div className="max-w-7xl mx-auto">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 mb-6 border-b border-slate-200">
           <div>
-            <h2 className="text-xl md:text-2xl font-bold text-[#102B4E]">
-              {config?.title || t('section.scholarships')}
+            <h2 className="text-xl md:text-2xl font-bold text-[#222c9c]">
+              {localizeDefaultSettingText(language, config?.title, 'section.scholarships')}
             </h2>
             {config?.description && (
-              <p className="text-xs md:text-sm text-slate-500 mt-1">{config.description}</p>
+              <p className="text-xs md:text-sm text-slate-500 mt-1">
+                {localizeDefaultSettingText(language, config.description)}
+              </p>
             )}
           </div>
           <NavLink
@@ -68,8 +74,8 @@ export function ScholarshipsSection({
           </div>
         ) : items.length === 0 ? (
           <div className="bg-white rounded-2xl p-8 text-center border border-slate-200/80">
-            <p className="text-sm font-semibold text-[#102B4E]">No active scholarships listed at the moment.</p>
-            <p className="text-xs text-slate-500 mt-1">Expired or unpublished scholarships are excluded automatically.</p>
+            <p className="text-sm font-semibold text-[#102B4E]">{t('section.scholarships.emptyTitle')}</p>
+            <p className="text-xs text-slate-500 mt-1">{t('section.scholarships.emptyDesc')}</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -81,15 +87,23 @@ export function ScholarshipsSection({
                   className="min-w-0 bg-white rounded-2xl border border-slate-200/90 p-5 shadow-sm hover:shadow-md hover:border-[#14B8A6] transition-all flex flex-col justify-between">
                   <div className="min-w-0">
                     <div className="flex items-center justify-between gap-2 mb-3">
-                      <div className="w-10 h-10 rounded-xl bg-teal-50 text-[#14B8A6] flex items-center justify-center flex-shrink-0">
-                        <GraduationCap size={20} />
-                      </div>
+                      <CompanyLogo
+                        src={sch.organizationLogo}
+                        organization={sch.institution || sch.organization}
+                        category={sch.category}
+                        size="sm"
+                        preferBuildingPlaceholder={false}
+                      />
                       <span className="text-[11px] font-bold uppercase tracking-wider text-[#14B8A6] text-right">
-                        {sch.subCategory || sch.type || 'Scholarship'}
+                        {sch.subCategory
+                          ? translateSubCategory(language, sch.subCategory)
+                          : sch.type
+                            ? translateJobType(language, sch.type)
+                            : t('jobType.scholarship')}
                       </span>
                     </div>
-                    <h3 className="text-base font-bold text-[#102B4E] line-clamp-2 mb-2.5">
-                      <NavLink to={path} className="hover:text-[#083D91] transition-colors">
+                    <h3 className="text-base font-bold text-[#222c9c] line-clamp-2 mb-2.5">
+                      <NavLink to={path} className="hover:text-[#182075] transition-colors">
                         {sch.title}
                       </NavLink>
                     </h3>
@@ -110,7 +124,7 @@ export function ScholarshipsSection({
                       <div className="flex items-center gap-2 text-red-600 font-semibold">
                         <Clock size={12} className="flex-shrink-0"/>
                         <dd>
-                          {t('card.deadline')}: {safeFormatDate(sch.deadline, 'dd MMM yyyy')}
+                          {t('card.deadline')}: {formatDate(sch.deadline, 'medium')}
                         </dd>
                       </div>
                     </dl>
@@ -140,7 +154,7 @@ export function TendersSection({
   tenders: Opportunity[];
   loading?: boolean;
 }) {
-  const { t } = useLanguage();
+  const { language, t, formatDate } = useLanguage();
   const items = React.useMemo(() => filterBySectionCats(tenders, config), [tenders, config]);
 
   return (
@@ -148,11 +162,13 @@ export function TendersSection({
       <div className="max-w-7xl mx-auto">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 mb-6 border-b border-slate-200">
           <div>
-            <h2 className="text-xl md:text-2xl font-bold text-[#102B4E]">
-              {config?.title || t('section.tenders')}
+            <h2 className="text-xl md:text-2xl font-bold text-[#222c9c]">
+              {localizeDefaultSettingText(language, config?.title, 'section.tenders')}
             </h2>
             {config?.description && (
-              <p className="text-xs md:text-sm text-slate-500 mt-1">{config.description}</p>
+              <p className="text-xs md:text-sm text-slate-500 mt-1">
+                {localizeDefaultSettingText(language, config.description)}
+              </p>
             )}
           </div>
           <NavLink
@@ -170,8 +186,8 @@ export function TendersSection({
           </div>
         ) : items.length === 0 ? (
           <div className="bg-[#F1F5F9] rounded-2xl p-8 text-center border border-slate-200/80">
-            <p className="text-sm font-semibold text-[#102B4E]">No open tenders listed right now.</p>
-            <p className="text-xs text-slate-500 mt-1">Active procurement notices will appear here automatically.</p>
+            <p className="text-sm font-semibold text-[#102B4E]">{t('section.tenders.emptyTitle')}</p>
+            <p className="text-xs text-slate-500 mt-1">{t('section.tenders.emptyDesc')}</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -182,21 +198,34 @@ export function TendersSection({
                   key={tender.id}
                   className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-sm hover:shadow-md hover:border-[#083D91]/40 transition-all flex flex-col justify-between gap-4">
                   <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#083D91]">
-                        {tender.subCategory || 'Tender'}
-                      </span>
-                      {tender.tenderRef && (
-                        <span className="text-[11px] font-mono font-semibold text-slate-500 inline-flex items-center gap-1">
-                          <FileText size={11} /> Ref: {tender.tenderRef}
-                        </span>
-                      )}
+                    <div className="flex items-start gap-3 mb-2">
+                      <CompanyLogo
+                        src={tender.organizationLogo}
+                        organization={tender.issuingOrg || tender.organization}
+                        category={tender.category}
+                        size="sm"
+                        preferBuildingPlaceholder={false}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#083D91]">
+                            {tender.subCategory
+                              ? translateSubCategory(language, tender.subCategory)
+                              : t('jobType.tender')}
+                          </span>
+                          {tender.tenderRef && (
+                            <span className="text-[11px] font-mono font-semibold text-slate-500 inline-flex items-center gap-1">
+                              <FileText size={11} /> {t('card.ref')}: {tender.tenderRef}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-base font-bold text-[#222c9c] line-clamp-2">
+                          <NavLink to={path} className="hover:text-[#182075] transition-colors">
+                            {tender.title}
+                          </NavLink>
+                        </h3>
+                      </div>
                     </div>
-                    <h3 className="text-base font-bold text-[#102B4E] mb-2 line-clamp-2">
-                      <NavLink to={path} className="hover:text-[#083D91] transition-colors">
-                        {tender.title}
-                      </NavLink>
-                    </h3>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600">
                       <span className="font-semibold inline-flex items-center gap-1.5">
                         <Building2 size={13} className="text-[#083D91]"/>
@@ -204,11 +233,11 @@ export function TendersSection({
                       </span>
                       <span className="inline-flex items-center gap-1 text-slate-500">
                         <Calendar size={12} />
-                        {t('card.published')}: {safeFormatDate(tender.createdAt, 'dd MMM yyyy')}
+                        {t('card.published')}: {formatDate(tender.createdAt, 'medium')}
                       </span>
                       <span className="inline-flex items-center gap-1 font-semibold text-red-600">
                         <Clock size={12} />
-                        {t('card.deadline')}: {safeFormatDate(tender.deadline, 'dd MMM yyyy')}
+                        {t('card.deadline')}: {formatDate(tender.deadline, 'medium')}
                       </span>
                     </div>
                   </div>
@@ -249,7 +278,7 @@ export function OtherOpportunitiesSection({
   others: Opportunity[];
   loading?: boolean;
 }) {
-  const { t } = useLanguage();
+  const { language, t, formatDate } = useLanguage();
   const items = React.useMemo(() => filterBySectionCats(others, config), [others, config]);
 
   return (
@@ -257,11 +286,13 @@ export function OtherOpportunitiesSection({
       <div className="max-w-7xl mx-auto">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 mb-6 border-b border-slate-200">
           <div>
-            <h2 className="text-xl md:text-2xl font-bold text-[#102B4E]">
-              {config?.title || t('section.others')}
+            <h2 className="text-xl md:text-2xl font-bold text-[#222c9c]">
+              {localizeDefaultSettingText(language, config?.title, 'section.others')}
             </h2>
             {config?.description && (
-              <p className="text-xs md:text-sm text-slate-500 mt-1">{config.description}</p>
+              <p className="text-xs md:text-sm text-slate-500 mt-1">
+                {localizeDefaultSettingText(language, config.description)}
+              </p>
             )}
           </div>
           <NavLink
@@ -280,7 +311,7 @@ export function OtherOpportunitiesSection({
         ) : items.length === 0 ? (
           <div className="bg-white rounded-2xl p-8 text-center border border-slate-200/80">
             <p className="text-sm font-semibold text-[#102B4E]">
-              No active internships, grants, fellowships, or workshops right now.
+              {t('section.others.emptyTitle')}
             </p>
           </div>
         ) : (
@@ -293,15 +324,23 @@ export function OtherOpportunitiesSection({
                   className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-sm hover:shadow-md hover:border-[#14B8A6] transition-all flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-3">
-                      <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#083D91] flex items-center justify-center flex-shrink-0">
-                        <Star size={18} />
-                      </div>
+                      <CompanyLogo
+                        src={item.organizationLogo}
+                        organization={item.organization}
+                        category={item.category}
+                        size="xs"
+                        preferBuildingPlaceholder={false}
+                      />
                       <span className="text-[11px] font-bold uppercase tracking-wider text-[#14B8A6]">
-                        {item.subCategory || item.type || 'Opportunity'}
+                        {item.subCategory
+                          ? translateSubCategory(language, item.subCategory)
+                          : item.type
+                            ? translateJobType(language, item.type)
+                            : translateCategory(language, item.category)}
                       </span>
                     </div>
-                    <h3 className="text-base font-bold text-[#102B4E] line-clamp-2 mb-2">
-                      <NavLink to={path} className="hover:text-[#083D91] transition-colors">
+                    <h3 className="text-base font-bold text-[#222c9c] line-clamp-2 mb-2">
+                      <NavLink to={path} className="hover:text-[#182075] transition-colors">
                         {item.title}
                       </NavLink>
                     </h3>
@@ -311,7 +350,7 @@ export function OtherOpportunitiesSection({
                         <MapPin size={12} /> {item.location}
                       </div>
                       <div className="text-red-600 font-semibold">
-                        {t('card.deadline')}: {safeFormatDate(item.deadline, 'dd MMM yyyy')}
+                        {t('card.deadline')}: {formatDate(item.deadline, 'medium')}
                       </div>
                     </div>
                   </div>

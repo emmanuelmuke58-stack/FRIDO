@@ -2,6 +2,7 @@ import React from 'react';
 import { X, RotateCw, ZoomIn, ZoomOut, Check, Crop } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { convertHeicToJpegIfNeeded } from '../../lib/mediaUpload';
+import { useLanguage } from '../../lib/LanguageContext';
 
 export type CropAspectPreset = 'free' | '16:9' | '1:1' | '4:3' | 'logo';
 
@@ -28,6 +29,7 @@ export function ImageCropModal({
   onClose,
   onConfirm,
 }: ImageCropModalProps) {
+  const { t } = useLanguage();
   const [loadedImg, setLoadedImg] = React.useState<HTMLImageElement | null>(null);
   const [loadingImg, setLoadingImg] = React.useState(false);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -80,14 +82,14 @@ export function ImageCropModal({
         };
         img.onerror = () => {
           if (!cancelled) {
-            setLoadError('Unable to load image for cropping. External CORS restrictions may apply.');
+            setLoadError(t('admin.crop.loadErrCors'));
             setLoadingImg(false);
           }
         };
         img.src = imgSrc;
       } catch (err) {
         if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : 'Failed to prepare image for crop.');
+          setLoadError(err instanceof Error ? err.message : t('admin.crop.prepErr'));
           setLoadingImg(false);
         }
       }
@@ -97,7 +99,7 @@ export function ImageCropModal({
       cancelled = true;
       if (objectUrlToRevoke) URL.revokeObjectURL(objectUrlToRevoke);
     };
-  }, [isOpen, source]);
+  }, [isOpen, source, t]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -260,7 +262,7 @@ export function ImageCropModal({
     const outMime = isPng ? 'image/png' : 'image/jpeg';
     const blob = await new Promise<Blob>((resolve, reject) => {
       outCanvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Failed exporting cropped image.'))),
+        (b) => (b ? resolve(b) : reject(new Error(t('admin.crop.exportErr')))),
         outMime,
         0.9
       );
@@ -281,7 +283,7 @@ export function ImageCropModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Crop and adjust image"
+      aria-label={t('admin.crop.dialogAria')}
       className="fixed inset-0 z-[120] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
     >
       <div className="bg-white rounded-3xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
@@ -291,14 +293,14 @@ export function ImageCropModal({
               <Crop size={18} />
             </div>
             <div className="min-w-0">
-              <h3 className="text-base font-bold text-[#102B4E] truncate">Crop, Zoom & Rotate</h3>
-              <p className="text-xs text-slate-400">Drag image to reposition within the frame.</p>
+              <h3 className="text-base font-bold text-[#102B4E] truncate">{t('admin.crop.title')}</h3>
+              <p className="text-xs text-slate-400">{t('admin.crop.subtitle')}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close cropper"
+            aria-label={t('admin.crop.closeAria')}
             className="min-w-[40px] min-h-[40px] rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center shrink-0"
           >
             <X size={20} />
@@ -308,7 +310,7 @@ export function ImageCropModal({
         <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
           {loadingImg ? (
             <div className="h-64 bg-slate-100 rounded-2xl flex items-center justify-center text-sm text-slate-500 animate-pulse">
-              Preparing image preview...
+              {t('admin.crop.preparing')}
             </div>
           ) : loadError ? (
             <div className="p-6 bg-red-50 border border-red-200 rounded-2xl text-sm text-red-700">
@@ -331,7 +333,7 @@ export function ImageCropModal({
           <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Frame Aspect
+                {t('admin.crop.frameAspect')}
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {(['16:9', '4:3', '1:1', 'free'] as CropAspectPreset[]).map((preset) => (
@@ -349,7 +351,7 @@ export function ImageCropModal({
                         : 'bg-white border border-slate-200 text-slate-600 hover:border-teal-500'
                     )}
                   >
-                    {preset === 'free' ? 'Original' : preset}
+                    {preset === 'free' ? t('admin.crop.ratioFree') : preset}
                   </button>
                 ))}
               </div>
@@ -365,7 +367,7 @@ export function ImageCropModal({
                   step={0.05}
                   value={zoom}
                   onChange={(e) => setZoom(Number(e.target.value))}
-                  aria-label="Zoom image"
+                  aria-label={t('admin.crop.zoomAria')}
                   className="flex-1 accent-teal-600"
                 />
                 <ZoomIn size={16} className="text-slate-400 shrink-0" />
@@ -379,7 +381,7 @@ export function ImageCropModal({
                 onClick={() => setRotation((r) => (r + 90) % 360)}
                 className="min-h-[40px] px-4 py-2 bg-white border border-slate-200 hover:border-[#083D91] rounded-xl text-xs font-bold text-[#102B4E] inline-flex items-center justify-center gap-1.5 shrink-0"
               >
-                <RotateCw size={14} /> Rotate 90°
+                <RotateCw size={14} /> {t('admin.crop.rotate90')}
               </button>
             </div>
           </div>
@@ -391,7 +393,7 @@ export function ImageCropModal({
             onClick={onClose}
             className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm font-bold text-slate-600 hover:bg-slate-50"
           >
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -399,7 +401,7 @@ export function ImageCropModal({
             onClick={handleApplyCrop}
             className="min-h-[44px] px-6 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"
           >
-            <Check size={16} /> Apply & Upload
+            <Check size={16} /> {t('admin.crop.applyUpload')}
           </button>
         </div>
       </div>

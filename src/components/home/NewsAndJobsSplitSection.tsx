@@ -4,7 +4,6 @@ import {
   Calendar,
   Clock,
   MapPin,
-  Briefcase,
   ChevronRight,
   ExternalLink,
   Building2,
@@ -12,10 +11,16 @@ import {
 import { NavLink } from 'react-router-dom';
 import { HomepageSectionConfig, NewsItem, Opportunity } from '@/src/types';
 import { useLanguage } from '@/src/lib/LanguageContext';
+import {
+  localizeDefaultSettingText,
+  translateJobType,
+  translateSubCategory,
+} from '@/src/lib/i18n';
 import { STATIC_ASSETS, resolveAssetUrl } from '@/src/lib/assets';
 import { calculateReadingTime, getOpportunityRoutePath } from '@/src/lib/publicData';
 import { incrementCounter } from '@/src/lib/services';
-import { cn, safeFormatDate } from '@/src/lib/utils';
+import { cn } from '@/src/lib/utils';
+import { CompanyLogo } from '@/src/components/ui/CompanyLogo';
 
 interface NewsColumnProps {
   config?: HomepageSectionConfig;
@@ -24,7 +29,7 @@ interface NewsColumnProps {
 }
 
 export function LatestNewsBlock({ config, news, loading }: NewsColumnProps) {
-  const { language, t } = useLanguage();
+  const { language, t, formatDate } = useLanguage();
   const [langFilter, setLangFilter] = React.useState<'priority'| 'English'| 'Kinyarwanda'>('priority');
   const limit = config?.limit || 4;
 
@@ -57,11 +62,13 @@ export function LatestNewsBlock({ config, news, loading }: NewsColumnProps) {
     <div className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-5 border-b border-slate-200">
         <div>
-          <h2 className="text-xl md:text-2xl font-bold text-[#102B4E]">
-            {config?.title || t('section.news')}
+          <h2 className="text-xl md:text-2xl font-bold text-[#222c9c]">
+            {localizeDefaultSettingText(language, config?.title, 'section.news')}
           </h2>
           {config?.description && (
-            <p className="text-xs text-slate-500 mt-0.5">{config.description}</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {localizeDefaultSettingText(language, config.description)}
+            </p>
           )}
         </div>
         <div className="flex items-center gap-3">
@@ -74,7 +81,7 @@ export function LatestNewsBlock({ config, news, loading }: NewsColumnProps) {
                   'px-2 py-1 rounded-md transition-colors cursor-pointer',
                   langFilter === opt ? 'bg-[#083D91] text-white': 'text-slate-600 hover:text-[#083D91]')}
               >
-                {opt === 'priority'? 'All': opt === 'Kinyarwanda'? 'RW': 'EN'}
+                {opt === 'priority'? t('common.all') : opt === 'Kinyarwanda'? 'RW': 'EN'}
               </button>
             ))}
           </div>
@@ -90,8 +97,8 @@ export function LatestNewsBlock({ config, news, loading }: NewsColumnProps) {
         <div className="h-72 rounded-2xl bg-slate-100 animate-pulse"/>
       ) : displayedNews.length === 0 ? (
         <div className="bg-[#F1F5F9] rounded-2xl p-8 text-center border border-slate-200/70">
-          <p className="text-sm font-semibold text-[#102B4E]">No published news articles available right now.</p>
-          <p className="text-xs text-slate-500 mt-1">Published stories will appear here automatically.</p>
+          <p className="text-sm font-semibold text-[#102B4E]">{t('section.news.emptyTitle')}</p>
+          <p className="text-xs text-slate-500 mt-1">{t('section.news.emptyDesc')}</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
@@ -110,9 +117,9 @@ export function LatestNewsBlock({ config, news, loading }: NewsColumnProps) {
                 </NavLink>
                 <div className="p-4 sm:p-5">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-[#14B8A6] mb-1.5">
-                    {leadArticle.category} · {leadArticle.language}
+                    {translateSubCategory(language, leadArticle.category) || leadArticle.category} · {leadArticle.language}
                   </div>
-                  <h3 className="text-lg font-bold text-[#102B4E] leading-snug mb-2 group-hover:text-[#083D91] transition-colors line-clamp-2">
+                  <h3 className="text-lg font-bold text-[#222c9c] leading-snug mb-2 group-hover:text-[#182075] transition-colors line-clamp-2">
                     <NavLink to={`/news/${leadArticle.slug}`}>{leadArticle.headline}</NavLink>
                   </h3>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 font-medium mb-2.5">
@@ -120,7 +127,7 @@ export function LatestNewsBlock({ config, news, loading }: NewsColumnProps) {
                     <span>·</span>
                     <span className="inline-flex items-center gap-1">
                       <Calendar size={11} />
-                      {safeFormatDate(leadArticle.publishedAt, 'MMM dd, yyyy')}
+                      {formatDate(leadArticle.publishedAt, 'medium')}
                     </span>
                     <span>·</span>
                     <span className="inline-flex items-center gap-1">
@@ -162,15 +169,15 @@ export function LatestNewsBlock({ config, news, loading }: NewsColumnProps) {
                 </div>
                 <div className="min-w-0 flex flex-col justify-center">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#14B8A6] mb-1 truncate">
-                    {article.category} · {article.language}
+                    {translateSubCategory(language, article.category) || article.category} · {article.language}
                   </div>
-                  <h4 className="text-sm font-bold text-[#102B4E] group-hover:text-[#083D91] transition-colors line-clamp-2 leading-snug mb-1.5">
+                  <h4 className="text-sm font-bold text-[#222c9c] group-hover:text-[#182075] transition-colors line-clamp-2 leading-snug mb-1.5">
                     {article.headline}
                   </h4>
                   <div className="flex items-center gap-2 text-[11px] text-slate-500">
                     <span className="inline-flex items-center gap-1">
                       <Calendar size={10} />
-                      {safeFormatDate(article.publishedAt, 'MMM dd, yyyy')}
+                      {formatDate(article.publishedAt, 'medium')}
                     </span>
                     <span>·</span>
                     <span>
@@ -194,7 +201,7 @@ interface JobsColumnProps {
 }
 
 export function LatestJobsBlock({ config, jobs, loading }: JobsColumnProps) {
-  const { t } = useLanguage();
+  const { language, t, formatDate } = useLanguage();
   const limit = config?.limit || 4;
 
   const displayedJobs = React.useMemo(() => {
@@ -211,11 +218,13 @@ export function LatestJobsBlock({ config, jobs, loading }: JobsColumnProps) {
     <div className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-5 border-b border-slate-200">
         <div>
-          <h2 className="text-xl md:text-2xl font-bold text-[#102B4E]">
-            {config?.title || t('section.jobs')}
+          <h2 className="text-xl md:text-2xl font-bold text-[#222c9c]">
+            {localizeDefaultSettingText(language, config?.title, 'section.jobs')}
           </h2>
           {config?.description && (
-            <p className="text-xs text-slate-500 mt-0.5">{config.description}</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {localizeDefaultSettingText(language, config.description)}
+            </p>
           )}
         </div>
         <NavLink
@@ -233,8 +242,8 @@ export function LatestJobsBlock({ config, jobs, loading }: JobsColumnProps) {
         </div>
       ) : displayedJobs.length === 0 ? (
         <div className="bg-[#F1F5F9] rounded-2xl p-8 text-center border border-slate-200/70">
-          <p className="text-sm font-semibold text-[#102B4E]">No active job vacancies listed right now.</p>
-          <p className="text-xs text-slate-500 mt-1">New verified job openings will appear here automatically.</p>
+          <p className="text-sm font-semibold text-[#102B4E]">{t('section.jobs.emptyTitle')}</p>
+          <p className="text-xs text-slate-500 mt-1">{t('section.jobs.emptyDesc')}</p>
         </div>
       ) : (
         <div className="space-y-3.5">
@@ -245,21 +254,15 @@ export function LatestJobsBlock({ config, jobs, loading }: JobsColumnProps) {
                 key={job.id}
                 className="p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-[#14B8A6] hover:shadow-md transition-all flex items-center justify-between gap-3 group">
                 <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                  <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center p-2 flex-shrink-0 overflow-hidden">
-                    {job.organizationLogo ? (
-                      <img
-                        src={job.organizationLogo}
-                        alt={job.organization}
-                        loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-contain" onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).style.display = 'none';
-                        }}
-                      />
-                    ) : (
-                      <Briefcase size={22} className="text-[#083D91]"/>
-                    )}
-                  </div>
+                  <CompanyLogo
+                    src={job.organizationLogo}
+                    organization={job.organization}
+                    category={job.category}
+                    size="md"
+                    preferBuildingPlaceholder={false}
+                  />
                   <div className="min-w-0 flex-1">
-                    <h3 className="text-sm sm:text-base font-bold text-[#102B4E] group-hover:text-[#083D91] transition-colors line-clamp-2 sm:truncate">
+                    <h3 className="text-sm sm:text-base font-bold text-[#222c9c] group-hover:text-[#182075] transition-colors line-clamp-2 sm:truncate">
                       <NavLink to={detailPath}>{job.title}</NavLink>
                     </h3>
                     <p className="text-xs font-semibold text-slate-600 flex items-center gap-1 truncate mt-0.5">
@@ -272,16 +275,18 @@ export function LatestJobsBlock({ config, jobs, loading }: JobsColumnProps) {
                         {job.location}
                       </span>
                       <span>·</span>
-                      <span>{job.type || 'Full-time'}</span>
+                      <span>{translateJobType(language, job.type || 'Full-time')}</span>
                       {job.subCategory && (
                         <>
                           <span>·</span>
-                          <span className="text-[#14B8A6] font-semibold">{job.subCategory}</span>
+                          <span className="text-[#14B8A6] font-semibold">
+                            {translateSubCategory(language, job.subCategory)}
+                          </span>
                         </>
                       )}
                       <span>·</span>
                       <span className="font-semibold text-red-600">
-                        {t('card.deadline')}: {safeFormatDate(job.deadline, 'dd MMM yyyy')}
+                        {t('card.deadline')}: {formatDate(job.deadline, 'medium')}
                       </span>
                     </div>
                   </div>

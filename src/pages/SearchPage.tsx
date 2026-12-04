@@ -4,9 +4,15 @@ import { db } from '../lib/firebase';
 import { NewsItem, Opportunity } from '../types';
 import { Search as SearchIcon, ArrowRight, Newspaper, Briefcase, GraduationCap, ClipboardList, Star, MapPin, Calendar, Building2, ChevronRight, X } from 'lucide-react';
 import { NavLink, useSearchParams } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { cn, safeFormatDate } from '../lib/utils';
-import { isNewsPubliclyVisible, isOpportunityExpired } from '../lib/publicData';
+import { cn } from '../lib/utils';
+import {
+  isNewsPubliclyVisible,
+  isOpportunityExpired,
+  PUBLIC_DATA_UPDATED_EVENT,
+} from '../lib/publicData';
+import { CompanyLogo } from '../components/ui/CompanyLogo';
+import { useLanguage } from '../lib/LanguageContext';
+import { translateCategory, translateSubCategory } from '../lib/i18n';
 
 const ICON_MAP: Record<string, any> = {
   news: Newspaper,
@@ -18,6 +24,7 @@ const ICON_MAP: Record<string, any> = {
 
 export function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { language, t, formatDate } = useLanguage();
   const qParam = searchParams.get('q') || '';
   
   const [searchTerm, setSearchTerm] = useState(qParam);
@@ -25,46 +32,44 @@ export function SearchPage() {
   const [loading, setLoading] = useState(false);
   const [activeFilter, setActiveFilter] = useState<'all'| 'news'| 'jobs'| 'scholarships'| 'tenders'>('all');
 
-  const performSearch = async (term: string) => {
+  const performSearch = React.useCallback(async (term: string) => {
     if (!term.trim()) {
       setResults([]);
       return;
     }
-    
+
     setLoading(true);
     try {
-      // Note: Full-text search in Firestore is limited without a 3rd party like Algolia.
-      // For this app, we'll fetch recently active records and filter client-side 
-      // or use simple keyword matching if possible.
-      // To satisfy the requirement of "full functional", we'll fetch a larger set and filter.
-      
       const now = new Date();
       const [newsSnap, oppsSnap] = await Promise.all([
         getDocs(query(collection(db, 'news'), where('status', '==', 'published'))),
-        getDocs(query(collection(db, 'opportunities'), where('status', '==', 'active')))
+        getDocs(query(collection(db, 'opportunities'), where('status', '==', 'active'))),
       ]);
 
       const lowerTerm = term.toLowerCase();
 
-      const newsResults: { type: 'news', data: NewsItem }[] = newsSnap.docs
-        .map(d => ({ type: 'news'as const, data: { id: d.id, ...d.data() } as NewsItem }))
+      const rawNews = newsSnap.docs.map(d => ({ id: d.id, ...d.data() } as NewsItem));
+      const newsResults: { type: 'news', data: NewsItem }[] = rawNews
+        .map(data => ({ type: 'news' as const, data }))
         .filter(item =>
           isNewsPubliclyVisible(item.data, now) && (
-            item.data.headline.toLowerCase().includes(lowerTerm) ||
+            (item.data.headline || '').toLowerCase().includes(lowerTerm) ||
             (item.data.summary || '').toLowerCase().includes(lowerTerm) ||
-            item.data.category.toLowerCase().includes(lowerTerm)
+            (item.data.category || '').toLowerCase().includes(lowerTerm) ||
+            (item.data.tags || []).some(tag => (tag || '').toLowerCase().includes(lowerTerm))
           )
         )
         .sort((a, b) => (b.data.publishedAt || '').localeCompare(a.data.publishedAt || ''));
 
-      const oppResults: { type: 'opp', data: Opportunity }[] = oppsSnap.docs
-        .map(d => ({ type: 'opp'as const, data: { id: d.id, ...d.data() } as Opportunity }))
+      const rawOpps = oppsSnap.docs.map(d => ({ id: d.id, ...d.data() } as Opportunity));
+      const oppResults: { type: 'opp', data: Opportunity }[] = rawOpps
+        .map(data => ({ type: 'opp' as const, data }))
         .filter(item =>
           !isOpportunityExpired(item.data, now) && (
-            item.data.title.toLowerCase().includes(lowerTerm) ||
-            item.data.organization.toLowerCase().includes(lowerTerm) ||
+            (item.data.title || '').toLowerCase().includes(lowerTerm) ||
+            (item.data.organization || '').toLowerCase().includes(lowerTerm) ||
             (item.data.location || '').toLowerCase().includes(lowerTerm) ||
-            item.data.category.toLowerCase().includes(lowerTerm)
+            (item.data.category || '').toLowerCase().includes(lowerTerm)
           )
         )
         .sort((a, b) => (b.data.createdAt || '').localeCompare(a.data.createdAt || ''));
@@ -75,13 +80,44 @@ export function SearchPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (qParam) {
+    setSearchTerm(qParam);
+    if (qParam.trim()) {
       performSearch(qParam);
+    } else {
+      setResults([]);
     }
-  }, [qParam]);
+  }, [qParam, performSearch]);
+
+  useEffect(() => {
+    if (!qParam.trim()) return;
+    const onUpdate = () => performSearch(qParam);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') performSearch(qParam);
+    };
+    window.addEventListener(PUBLIC_DATA_UPDATED_EVENT, onUpdate);
+    window.addEventListener('focus', onUpdate);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        bc = new BroadcastChannel('rw_public_data');
+        bc.onmessage = () => performSearch(qParam);
+      } catch {
+        // ignore if BroadcastChannel unavailable
+      }
+    }
+
+    return () => {
+      window.removeEventListener(PUBLIC_DATA_UPDATED_EVENT, onUpdate);
+      window.removeEventListener('focus', onUpdate);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (bc) bc.close();
+    };
+  }, [qParam, performSearch]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,15 +127,19 @@ export function SearchPage() {
   const filteredResults = results.filter(item => {
     if (activeFilter === 'all') return true;
     if (activeFilter === 'news') return item.type === 'news';
-    return item.data.category.toLowerCase() === activeFilter;
+    return (item.data.category || '').toLowerCase() === activeFilter;
   });
 
   return (
     <div className="bg-slate-50 min-h-screen py-8 sm:py-12 md:py-20">
       <div className="max-w-5xl mx-auto px-4 sm:px-6">
         <div className="text-center mb-8 sm:mb-12">
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-[#102B4E] mb-3 sm:mb-4">Search Portal</h1>
-          <p className="text-slate-500 text-sm sm:text-base md:text-lg">Find news, jobs, scholarships and tenders in one place.</p>
+          <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-[#222c9c] mb-3 sm:mb-4">
+            {t('search.portalTitle')}
+          </h1>
+          <p className="text-slate-500 text-sm sm:text-base md:text-lg">
+            {t('search.portalSubtitle')}
+          </p>
         </div>
 
         <form onSubmit={handleSearchSubmit} className="mb-6 sm:mb-8">
@@ -107,7 +147,7 @@ export function SearchPage() {
             <SearchIcon className="text-slate-400 ml-2.5 sm:ml-4 shrink-0" size={20} />
             <input
               type="text"
-              placeholder="What are you looking for?"
+              placeholder={t('search.portalPlaceholder')}
               className="flex-1 min-w-0 py-2.5 sm:py-3 px-1.5 sm:px-2 bg-transparent text-sm sm:text-base md:text-lg text-[#102B4E] focus:outline-none"
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
@@ -116,7 +156,7 @@ export function SearchPage() {
               <button
                 type="button"
                 onClick={() => setSearchTerm('')}
-                aria-label="Clear search"
+                aria-label={t('common.clear')}
                 className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 hover:text-slate-600 shrink-0 rounded-xl">
                 <X size={18} />
               </button>
@@ -124,18 +164,18 @@ export function SearchPage() {
             <button
               type="submit"
               className="min-h-[44px] bg-[#083D91] hover:bg-[#07366D] text-white px-4 sm:px-7 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-bold transition-all shadow-md active:scale-95 shrink-0">
-              Search
+              {t('search.button')}
             </button>
           </div>
         </form>
 
         <div className="flex gap-2 overflow-x-auto pb-3 scrollbar-hide mb-6 sm:mb-8">
            {[
-             { id: 'all', label: 'All Results'},
-             { id: 'news', label: 'News'},
-             { id: 'jobs', label: 'Jobs'},
-             { id: 'scholarships', label: 'Scholarships'},
-             { id: 'tenders', label: 'Tenders'},
+             { id: 'all', label: t('search.allResults') },
+             { id: 'news', label: t('category.news') },
+             { id: 'jobs', label: t('category.jobs') },
+             { id: 'scholarships', label: t('category.scholarships') },
+             { id: 'tenders', label: t('category.tenders') },
            ].map(f => (
              <button
                key={f.id}
@@ -153,41 +193,49 @@ export function SearchPage() {
           {loading ? (
              <div className="text-center py-16 sm:py-20 bg-white rounded-2xl sm:rounded-[2rem] border border-slate-100 shadow-sm">
                 <div className="animate-spin w-12 h-12 border-4 border-teal-500 border-t-transparent rounded-full mx-auto mb-4"/>
-                <p className="text-slate-400 font-medium">Searching our database...</p>
+                <p className="text-slate-400 font-medium">{t('search.searchingDb')}</p>
              </div>
           ) : (
-            <AnimatePresence mode="popLayout">
-              {filteredResults.map((item, idx) => {
+            <div className="space-y-3.5 sm:space-y-4">
+              {filteredResults.map((item) => {
                 const Icon = ICON_MAP[item.type === 'news'? 'news': item.data.category] || Star;
-                const path = item.type === 'news'? `/news/${item.data.slug}`
-                  : `/${item.data.category === 'Others'? 'opportunities': item.data.category.toLowerCase()}/${item.data.slug}`;
+                const oppCat = (item.data.category || 'Others').trim();
+                const path = item.type === 'news'? `/news/${item.data.slug || ''}`
+                  : `/${oppCat === 'Others'? 'opportunities': oppCat.toLowerCase()}/${item.data.slug || ''}`;
+                const badgeLabel = item.type === 'news'
+                  ? (translateSubCategory(language, item.data.category) || translateCategory(language, 'News'))
+                  : translateCategory(language, oppCat);
 
                 return (
-                  <motion.div
+                  <div
                     key={`${item.type}-${item.data.id}`}
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.95 }}
-                    transition={{ delay: idx * 0.05 }}
+                    className="animate-[heroFadeUp_0.25s_ease-out]"
                   >
                     <NavLink to={path}
                       className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-100 shadow-sm hover:shadow-xl hover:border-teal-100 transition-all flex items-center justify-between gap-3 group">
                       <div className="flex items-start sm:items-center gap-3.5 sm:gap-5 min-w-0 flex-1">
-                        <div className={cn(
-                          "w-11 h-11 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl flex items-center justify-center flex-shrink-0 shadow-sm transition-transform group-hover:scale-110 group-hover:rotate-3",
-                          item.type === 'news'? "bg-blue-50 text-blue-600": "bg-teal-50 text-teal-600")}>
-                          <Icon size={22} className="sm:w-7 sm:h-7" />
-                        </div>
+                        {item.type === 'opp' ? (
+                          <CompanyLogo
+                            src={item.data.organizationLogo}
+                            organization={item.data.organization}
+                            category={item.data.category}
+                            size="md"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl flex items-center justify-center flex-shrink-0 shadow-sm transition-transform group-hover:scale-110 group-hover:rotate-3 bg-blue-50 text-blue-600">
+                            <Icon size={22} className="sm:w-7 sm:h-7" />
+                          </div>
+                        )}
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-1">
                              <span className="text-[10px] font-bold text-teal-600 uppercase tracking-widest px-2 py-0.5 bg-teal-50 rounded">
-                               {item.type === 'news'? item.data.category : item.data.category}
+                               {badgeLabel}
                              </span>
                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                               {safeFormatDate(item.type === 'news'? item.data.publishedAt : item.data.createdAt, 'MMM dd, yyyy')}
+                               {formatDate(item.type === 'news'? item.data.publishedAt : item.data.createdAt, 'medium')}
                              </span>
                           </div>
-                          <h3 className="text-base sm:text-lg md:text-xl font-bold text-[#102B4E] group-hover:text-teal-600 transition-colors line-clamp-2 sm:truncate">
+                          <h3 className="text-base sm:text-lg md:text-xl font-bold text-[#222c9c] group-hover:text-[#182075] transition-colors line-clamp-2 sm:truncate">
                             {item.type === 'news'? item.data.headline : item.data.title}
                           </h3>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 sm:mt-2 text-xs sm:text-sm text-slate-500 font-medium">
@@ -206,10 +254,10 @@ export function SearchPage() {
                         <ChevronRight size={20} />
                       </div>
                     </NavLink>
-                  </motion.div>
+                  </div>
                 );
               })}
-            </AnimatePresence>
+            </div>
           )}
 
           {!loading && qParam && filteredResults.length === 0 && (
@@ -217,8 +265,8 @@ export function SearchPage() {
               <div className="w-20 h-20 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-6 text-slate-200">
                  <SearchIcon size={40} />
               </div>
-              <h3 className="text-xl font-bold text-slate-400">No results match your search</h3>
-              <p className="text-slate-400 mt-2 italic">Try different keywords or filters.</p>
+              <h3 className="text-xl font-bold text-slate-400">{t('search.emptyTitle')}</h3>
+              <p className="text-slate-400 mt-2 italic">{t('search.emptyHint')}</p>
             </div>
           )}
         </div>

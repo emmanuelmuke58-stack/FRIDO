@@ -9,13 +9,14 @@ import {
 } from 'lucide-react';
 import { NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CategoryItem, NewsItem } from '@/src/types';
-import { cn, formatRelativeTime, safeFormatDate } from '@/src/lib/utils';
+import { cn, formatRelativeTime } from '@/src/lib/utils';
 import {
   fetchPublicPortalData,
   PUBLIC_DATA_UPDATED_EVENT,
 } from '@/src/lib/publicData';
 import { STATIC_ASSETS, resolveAssetUrl } from '@/src/lib/assets';
 import { useLanguage } from '@/src/lib/LanguageContext';
+import { translateCategory, translateSubCategory } from '@/src/lib/i18n';
 
 const CANONICAL_NEWS_CATEGORIES: { slug: string; label: string; aliases: string[] }[] = [
   { slug: 'business', label: 'Business', aliases: ['business'] },
@@ -50,7 +51,7 @@ export function NewsListingPage() {
   const { category } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { language, t } = useLanguage();
+  const { language, t, formatDate, formatNumber } = useLanguage();
 
   const langParam = searchParams.get('lang') || '';
   const authorParam = (searchParams.get('author') || '').trim();
@@ -111,8 +112,9 @@ export function NewsListingPage() {
     const knownAliases = new Set(items.flatMap((i) => i.aliases));
 
     dbCategories.forEach((cat) => {
-      const slug = cat.slug.toLowerCase();
-      const nameLower = cat.name.toLowerCase();
+      const slug = (cat.slug || '').toLowerCase();
+      const nameLower = (cat.name || '').toLowerCase();
+      if (!slug && !nameLower) return;
       if (!knownSlugs.has(slug) && !knownAliases.has(nameLower)) {
         items.push({
           slug,
@@ -278,10 +280,14 @@ export function NewsListingPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const activeCatTranslated = activeCategoryObj
+    ? translateSubCategory(language, activeCategoryObj.label) || activeCategoryObj.label
+    : '';
+
   const pageHeading = authorParam
     ? `${authorParam} — ${t('nav.news')}`
     : activeCategoryObj
-      ? `${activeCategoryObj.label} ${t('nav.news')}`
+      ? `${activeCatTranslated} — ${t('nav.news')}`
       : activeLanguage !== 'All'
         ? `${t('news.title')} (${activeLanguage})`
         : t('news.title');
@@ -292,7 +298,7 @@ export function NewsListingPage() {
         {/* Editorial Masthead */}
         <header className="mb-6 md:mb-7">
           <nav
-            aria-label="Breadcrumb"
+            aria-label={t('nav.breadcrumb')}
             className="flex items-center gap-2 text-xs font-semibold text-slate-500 mb-3 overflow-x-auto whitespace-nowrap scrollbar-hide"
           >
             <NavLink to="/" className="hover:text-[#083D91] transition-colors shrink-0">
@@ -314,7 +320,7 @@ export function NewsListingPage() {
               <>
                 <span aria-hidden="true" className="text-slate-300">/</span>
                 <span className="text-[#102B4E] font-bold truncate">
-                  {activeCategoryObj.label}
+                  {activeCatTranslated}
                 </span>
               </>
             )}
@@ -339,7 +345,7 @@ export function NewsListingPage() {
                 </div>
               )}
               <div className="min-w-0">
-                <h1 className="text-[28px] sm:text-4xl md:text-[40px] font-bold text-[#102B4E] leading-[1.15] text-balance">
+                <h1 className="text-[28px] sm:text-4xl md:text-[40px] font-bold text-[#222c9c] leading-[1.15] text-balance">
                   {pageHeading}
                 </h1>
                 <p className="text-sm sm:text-base text-slate-600 mt-1.5 leading-relaxed">
@@ -349,7 +355,7 @@ export function NewsListingPage() {
             </div>
             {!loading && (
               <div className="text-xs sm:text-sm font-semibold text-slate-500 tabular-nums shrink-0">
-                <span className="text-[#102B4E] font-bold">{filteredNews.length}</span>{' '}
+                <span className="text-[#102B4E] font-bold">{formatNumber(filteredNews.length)}</span>{' '}
                 {filteredNews.length === 1 ? t('news.articlePublished') : t('news.articlesPublished')}
               </div>
             )}
@@ -358,7 +364,7 @@ export function NewsListingPage() {
 
         {/* Search, Language & Sort Toolbar */}
         <section
-          aria-label="Filter and search news"
+          aria-label={t('news.filterToolbarAria')}
           className="bg-white rounded-2xl border border-slate-200/80 p-3 sm:p-4 mb-6 shadow-xs space-y-3"
         >
           <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
@@ -379,7 +385,7 @@ export function NewsListingPage() {
                 <button
                   type="button"
                   onClick={() => setSearchTerm('')}
-                  aria-label="Clear search"
+                  aria-label={t('common.clear')}
                   className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
                 >
                   <X size={16} />
@@ -391,7 +397,7 @@ export function NewsListingPage() {
               {/* Language Segmented Switcher */}
               <div
                 role="group"
-                aria-label="Filter by article language"
+                aria-label={t('news.langFilterAria')}
                 className="inline-flex items-center p-1 bg-[#F1F5F9] rounded-xl border border-slate-200/60"
               >
                 {(['All', 'Kinyarwanda', 'English'] as const).map((langOpt) => {
@@ -416,7 +422,7 @@ export function NewsListingPage() {
 
               {/* Sort Select */}
               <select
-                aria-label="Sort articles"
+                aria-label={t('news.sortAria')}
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as 'newest' | 'most_read')}
                 className="min-h-[44px] px-3.5 py-2 bg-[#F8FAFC] border border-slate-200 rounded-xl text-xs sm:text-sm font-bold text-[#102B4E] focus:outline-none focus:border-[#14B8A6] cursor-pointer shrink-0"
@@ -455,7 +461,7 @@ export function NewsListingPage() {
                       : 'bg-[#F1F5F9] text-slate-600 hover:text-[#083D91] hover:bg-slate-200/70'
                   )}
                 >
-                  {cat.label}
+                  {translateSubCategory(language, cat.label) || cat.label}
                 </NavLink>
               );
             })}
@@ -464,7 +470,7 @@ export function NewsListingPage() {
           {authorParam && (
             <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs sm:text-sm">
               <span className="text-slate-600">
-                Author: <strong className="text-[#102B4E]">{authorParam}</strong>
+                {t('news.authorLabel')}: <strong className="text-[#102B4E]">{authorParam}</strong>
               </span>
               <button
                 type="button"
@@ -476,7 +482,7 @@ export function NewsListingPage() {
                 className="inline-flex items-center gap-1 text-xs font-bold text-[#083D91] hover:text-[#14B8A6] cursor-pointer"
               >
                 <X size={14} />
-                <span>Show all authors</span>
+                <span>{t('news.showAllAuthors')}</span>
               </button>
             </div>
           )}
@@ -506,7 +512,7 @@ export function NewsListingPage() {
             <div className="w-14 h-14 rounded-2xl bg-[#F1F5F9] text-[#083D91] flex items-center justify-center mx-auto mb-4">
               <Newspaper size={26} />
             </div>
-            <h2 className="text-xl font-bold text-[#102B4E] mb-2">
+            <h2 className="text-xl font-bold text-[#222c9c] mb-2">
               {allNews.length > 0 ? t('news.emptyFiltered') : t('news.emptyAll')}
             </h2>
             {allNews.length > 0 && (
@@ -526,7 +532,7 @@ export function NewsListingPage() {
               {pageItems.map((item) => {
                 const detailPath = `/news/${item.slug}`;
                 const relativeTime = formatRelativeTime(item.publishedAt, nowMs, language);
-                const exactTime = safeFormatDate(item.publishedAt, 'MMM dd, yyyy HH:mm', '');
+                const exactTime = formatDate(item.publishedAt, 'datetime');
 
                 return (
                   <article
@@ -555,14 +561,17 @@ export function NewsListingPage() {
                     <div className="p-4 flex flex-col flex-1 min-w-0">
                       {/* 1. News Category (unboxed, clean typography) */}
                       <span className="text-[11px] font-bold uppercase tracking-wider text-[#14B8A6] mb-1.5 truncate">
-                        {item.category || 'News'}
+                        {item.category
+                          ? translateSubCategory(language, item.category) ||
+                            translateCategory(language, item.category)
+                          : t('category.news')}
                       </span>
 
                       {/* 2. Clickable News Title wrapping cleanly */}
-                      <h2 className="text-[15px] sm:text-base font-bold text-[#102B4E] leading-snug break-words">
+                      <h2 className="text-[15px] sm:text-base font-bold text-[#222c9c] leading-snug break-words">
                         <NavLink
                           to={detailPath}
-                          className="block text-[#102B4E] hover:text-[#083D91] focus-visible:outline-none focus-visible:underline transition-colors"
+                          className="block text-[#222c9c] hover:text-[#182075] focus-visible:outline-none focus-visible:underline transition-colors"
                         >
                           {item.headline}
                         </NavLink>
@@ -588,27 +597,32 @@ export function NewsListingPage() {
             {/* Footer Status + Pagination Controls */}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-slate-200/80">
               <p className="text-xs sm:text-sm font-medium text-slate-500 tabular-nums">
-                Showing <span className="font-bold text-[#102B4E]">{rangeStart}–{rangeEnd}</span>{' '}
-                of <span className="font-bold text-[#102B4E]">{filteredNews.length}</span>{' '}
-                <span aria-hidden="true" className="mx-1 text-slate-300">·</span>
-                Page <span className="font-bold text-[#102B4E]">{currentPage}</span> of{' '}
-                <span className="font-bold text-[#102B4E]">{totalPages}</span>
+                {t('common.showingPagination', {
+                  start: formatNumber(rangeStart),
+                  end: formatNumber(rangeEnd),
+                  total: formatNumber(filteredNews.length),
+                })}
+                <span aria-hidden="true" className="mx-1.5 text-slate-300">·</span>
+                {t('common.pageOf', {
+                  current: formatNumber(currentPage),
+                  total: formatNumber(totalPages),
+                })}
               </p>
 
               {totalPages > 1 && (
                 <nav
-                  aria-label="News pagination"
+                  aria-label={t('news.paginationAria')}
                   className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2"
                 >
                   <button
                     type="button"
                     disabled={currentPage === 1}
                     onClick={() => goToPage(currentPage - 1)}
-                    aria-label="Previous page"
+                    aria-label={t('common.previous')}
                     className="min-h-[44px] px-3 sm:px-4 rounded-xl border border-slate-200 bg-white text-[#102B4E] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed hover:border-[#14B8A6] hover:text-[#083D91] transition-colors cursor-pointer"
                   >
                     <ChevronLeft size={16} />
-                    <span>Previous</span>
+                    <span>{t('common.previous')}</span>
                   </button>
 
                   {paginationRange.map((entry, idx) =>
@@ -626,7 +640,7 @@ export function NewsListingPage() {
                         type="button"
                         onClick={() => goToPage(entry)}
                         aria-current={entry === currentPage ? 'page' : undefined}
-                        aria-label={`Page ${entry}`}
+                        aria-label={t('news.pageLabel', { page: entry })}
                         className={cn(
                           'min-h-[44px] min-w-[42px] px-3 rounded-xl font-bold text-xs sm:text-sm tabular-nums transition-colors cursor-pointer',
                           entry === currentPage
@@ -634,7 +648,7 @@ export function NewsListingPage() {
                             : 'bg-white border border-slate-200 text-slate-600 hover:border-[#14B8A6] hover:text-[#083D91]'
                         )}
                       >
-                        {entry}
+                        {formatNumber(entry)}
                       </button>
                     )
                   )}
@@ -643,10 +657,10 @@ export function NewsListingPage() {
                     type="button"
                     disabled={currentPage === totalPages}
                     onClick={() => goToPage(currentPage + 1)}
-                    aria-label="Next page"
+                    aria-label={t('common.next')}
                     className="min-h-[44px] px-3 sm:px-4 rounded-xl border border-slate-200 bg-white text-[#102B4E] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed hover:border-[#14B8A6] hover:text-[#083D91] transition-colors cursor-pointer"
                   >
-                    <span>Next</span>
+                    <span>{t('common.next')}</span>
                     <ChevronRight size={16} />
                   </button>
                 </nav>

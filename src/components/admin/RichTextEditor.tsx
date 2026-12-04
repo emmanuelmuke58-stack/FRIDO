@@ -3,6 +3,7 @@ import ReactQuill from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 import { Upload } from 'lucide-react';
 import { MediaPickerModal } from './MediaPickerModal';
+import { useLanguage } from '../../lib/LanguageContext';
 
 interface RichTextEditorProps {
   value: string;
@@ -19,6 +20,7 @@ const formats = [
 ];
 
 export function RichTextEditor({ value, onChange, placeholder }: RichTextEditorProps) {
+  const { t } = useLanguage();
   const quillRef = useRef<any>(null);
   const [isMediaOpen, setMediaOpen] = useState(false);
 
@@ -58,12 +60,14 @@ export function RichTextEditor({ value, onChange, placeholder }: RichTextEditorP
   return (
     <div className="bg-white rounded-xl overflow-hidden border border-slate-200 focus-within:border-teal-500 transition-all max-w-full">
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200">
-        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Rich Content Editor</span>
+        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+          {t('admin.editor.headerTitle')}
+        </span>
         <button
           type="button"
           onClick={() => setMediaOpen(true)}
           className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 hover:border-teal-500 hover:text-teal-600 rounded-lg text-xs font-bold text-slate-600 transition-all shadow-sm cursor-pointer">
-          <Upload size={14} /> Upload / Insert Image
+          <Upload size={14} /> {t('admin.editor.insertImageBtn')}
         </button>
       </div>
       <ReactQuill

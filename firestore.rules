@@ -28,7 +28,10 @@ service cloud.firestore {
     }
 
     function isBootstrappedSuperAdmin() {
-      return isVerified() && request.auth.token.email == 'emmanuelmuke58@gmail.com';
+      return isVerified() &&
+             ('email' in request.auth.token) &&
+             request.auth.token.email is string &&
+             request.auth.token.email.lower() == 'emmanuelmuke58@gmail.com';
     }
 
     function userExists() {
@@ -160,7 +163,7 @@ service cloud.firestore {
              (!('imageUrl' in data) || data.imageUrl == null || (data.imageUrl is string && data.imageUrl.size() <= 2000)) &&
              (!('imageCaption' in data) || data.imageCaption == null || (data.imageCaption is string && data.imageCaption.size() <= 500)) &&
              (!('featured' in data) || data.featured is bool) &&
-             (!('views' in data) || (data.views is int && data.views >= 0)) &&
+             (!('views' in data) || data.views == null || (data.views is int && data.views >= 0)) &&
              (!('tags' in data) || data.tags == null || (data.tags is list && data.tags.size() <= 15 && (data.tags.size() == 0 || data.tags[0] is string))) &&
              (!('seoTitle' in data) || data.seoTitle == null || (data.seoTitle is string && data.seoTitle.size() <= 120)) &&
              (!('seoDescription' in data) || data.seoDescription == null || (data.seoDescription is string && data.seoDescription.size() <= 250)) &&
@@ -205,7 +208,7 @@ service cloud.firestore {
              (!('publishedAt' in data) || data.publishedAt == null || (data.publishedAt is string && data.publishedAt.size() <= 64)) &&
              data.category in ['Jobs', 'Scholarships', 'Tenders', 'Others'] &&
              data.description is string && data.description.size() <= 100000 &&
-             data.status in ['active', 'draft', 'expired', 'deleted'] &&
+             data.status in ['active', 'draft', 'archived', 'expired', 'deleted'] &&
              (!('authorId' in data) || data.authorId == null || (data.authorId is string && data.authorId.size() <= 128)) &&
              (!('location' in data) || data.location == null || (data.location is string && data.location.size() <= 200)) &&
              (!('subCategory' in data) || data.subCategory == null || (data.subCategory is string && data.subCategory.size() <= 100)) &&
@@ -237,8 +240,8 @@ service cloud.firestore {
              (!('issuingOrg' in data) || data.issuingOrg == null || (data.issuingOrg is string && data.issuingOrg.size() <= 200)) &&
              (!('submissionInstructions' in data) || data.submissionInstructions == null || (data.submissionInstructions is string && data.submissionInstructions.size() <= 20000)) &&
              (!('contactInfo' in data) || data.contactInfo == null || (data.contactInfo is string && data.contactInfo.size() <= 500)) &&
-             (!('views' in data) || (data.views is int && data.views >= 0)) &&
-             (!('clicks' in data) || (data.clicks is int && data.clicks >= 0)) &&
+             (!('views' in data) || data.views == null || (data.views is int && data.views >= 0)) &&
+             (!('clicks' in data) || data.clicks == null || (data.clicks is int && data.clicks >= 0)) &&
              (!('featured' in data) || data.featured is bool) &&
              (!('deletedAt' in data) || data.deletedAt == null || (data.deletedAt is string && data.deletedAt.size() <= 64)) &&
              (!('deletedBy' in data) || data.deletedBy == null || (data.deletedBy is string && data.deletedBy.size() <= 128)) &&
@@ -249,8 +252,8 @@ service cloud.firestore {
 
     function isValidOpportunityUpdate(inData, exData) {
       return isSoftDeleteAction(inData, exData) ||
-             isRestoreAction(inData, exData, ['active', 'draft', 'expired']) ||
-             (inData.diff(exData).affectedKeys().hasOnly(['status']) && inData.status in ['active', 'draft', 'expired']) ||
+             isRestoreAction(inData, exData, ['active', 'draft', 'archived', 'expired']) ||
+             (inData.diff(exData).affectedKeys().hasOnly(['status']) && inData.status in ['active', 'draft', 'archived', 'expired']) ||
              (inData.diff(exData).affectedKeys().hasOnly(['featured']) && inData.featured is bool) ||
              (inData.diff(exData).affectedKeys().hasOnly(['subCategory']) && (inData.subCategory == null || (inData.subCategory is string && inData.subCategory.size() <= 100))) ||
              (inData.diff(exData).affectedKeys().hasOnly(['organizationLogo', 'coverImageUrl', 'galleryImages', 'downloadUrl', 'description']) &&
@@ -474,7 +477,9 @@ service cloud.firestore {
         (existing().status == 'published' &&
          incoming().diff(existing()).affectedKeys().hasOnly(['views']) &&
          incoming().views is int &&
-         incoming().views == existing().views + 1)
+         ((!('views' in existing()) || existing().views == null)
+           ? incoming().views == 1
+           : (existing().views is int && incoming().views == existing().views + 1)))
       );
       allow delete: if isSuperAdmin() && isValidId(articleId);
     }
@@ -494,11 +499,15 @@ service cloud.firestore {
         (existing().status == 'active' &&
          incoming().diff(existing()).affectedKeys().hasOnly(['views']) &&
          incoming().views is int &&
-         incoming().views == existing().views + 1) ||
+         ((!('views' in existing()) || existing().views == null)
+           ? incoming().views == 1
+           : (existing().views is int && incoming().views == existing().views + 1))) ||
         (existing().status == 'active' &&
          incoming().diff(existing()).affectedKeys().hasOnly(['clicks']) &&
          incoming().clicks is int &&
-         incoming().clicks == existing().clicks + 1)
+         ((!('clicks' in existing()) || existing().clicks == null)
+           ? incoming().clicks == 1
+           : (existing().clicks is int && incoming().clicks == existing().clicks + 1)))
       );
       allow delete: if isSuperAdmin() && isValidId(oppId);
     }
@@ -600,7 +609,7 @@ service cloud.firestore {
       allow delete: if isSuperAdmin() &&
                     isValidId(userId) &&
                     userId != request.auth.uid &&
-                    (!('email' in existing()) || existing().email != 'emmanuelmuke58@gmail.com');
+                    (!('email' in existing()) || !(existing().email is string) || existing().email.lower() != 'emmanuelmuke58@gmail.com');
     }
 
     // Subscribers (deterministic SHA-256 email doc IDs allow duplicate check & self-unsubscribe without exposing subscriber list)

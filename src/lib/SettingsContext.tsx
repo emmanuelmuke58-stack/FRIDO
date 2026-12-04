@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { db, auth } from './firebase';
+import { db } from './firebase';
 import { STATIC_ASSETS, resolveAssetUrl } from './assets';
 import { ArticleAdBanner, HeroSlide, HomepageConfig, HomepageSectionConfig } from '../types';
 import { invalidatePublicCache } from './publicData';
@@ -26,6 +26,7 @@ export interface WebsiteSettings {
   heroSlides: HeroSlide[];
   homepage: HomepageConfig;
   articleSidebarAds?: ArticleAdBanner[];
+  demoContentRemoved?: boolean;
 }
 
 export const DEFAULT_HOMEPAGE_SECTIONS: HomepageSectionConfig[] = [
@@ -199,6 +200,7 @@ export const DEFAULT_SETTINGS: WebsiteSettings = {
       order: 2,
     },
   ],
+  demoContentRemoved: false,
 };
 
 const SettingsContext = createContext<{
@@ -319,8 +321,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
             }
             link.href = merged.faviconUrl;
           }
-        } else if (auth.currentUser) {
-          setDoc(doc(db, 'settings', 'global'), DEFAULT_SETTINGS).catch(() => {});
         }
         setLoading(false);
       },

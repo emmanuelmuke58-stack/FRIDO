@@ -1,7 +1,8 @@
 import { auth } from './firebase';
 import { invalidatePublicCache } from './publicData';
+import { getStoredLanguage, translate } from './i18n';
 
-export type UploadKind = 'image' | 'avatar' | 'favicon' | 'document';
+export type UploadKind = 'image' | 'avatar' | 'logo' | 'favicon' | 'document';
 
 export interface UploadedMediaResult {
   assetId: string;
@@ -19,6 +20,7 @@ export interface UploadedMediaResult {
 
 export const IMAGE_ACCEPT =
   'image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif';
+export const LOGO_ACCEPT = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
 export const FAVICON_ACCEPT =
   'image/png,image/webp,image/x-icon,image/vnd.microsoft.icon,image/jpeg,.ico,.png,.webp,.jpg,.jpeg';
 export const DOCUMENT_ACCEPT =
@@ -61,15 +63,25 @@ export function isIcoLikeFile(file: File): boolean {
 }
 
 export function validateUploadFile(file: File, kind: UploadKind): string | null {
+  const lang = getStoredLanguage();
   if (!file || file.size === 0) {
-    return 'Selected file is empty.';
+    return translate(lang, 'upload.emptyFile');
   }
   if (file.size > MAX_RAW_FILE_BYTES) {
-    return `File is too large (${formatFileSize(file.size)}). Maximum allowed size is 15 MB.`;
+    return translate(lang, 'upload.fileTooLarge', { size: 15 });
   }
 
   const name = (file.name || '').toLowerCase();
   const mime = (file.type || '').toLowerCase();
+
+  if (kind === 'logo') {
+    const validExt = /\.(png|jpe?g|webp)$/i.test(name);
+    const validMime = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(mime);
+    if ((!validExt && !validMime) || (mime && !validMime && !mime.startsWith('image/')) || (name && !validExt && /\.[a-z0-9]+$/i.test(name))) {
+      return translate(lang, 'upload.logoFormat');
+    }
+    return null;
+  }
 
   if (kind === 'image' || kind === 'avatar') {
     const validExt = /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(name);
@@ -83,7 +95,7 @@ export function validateUploadFile(file: File, kind: UploadKind): string | null 
       'image/heif',
     ].includes(mime);
     if (!validExt && !validMime) {
-      return 'Unsupported image format. Please choose JPG, PNG, WEBP, GIF, or HEIC/HEIF.';
+      return translate(lang, 'upload.imageFormat');
     }
     return null;
   }
@@ -99,7 +111,7 @@ export function validateUploadFile(file: File, kind: UploadKind): string | null 
       'image/gif',
     ].includes(mime);
     if (!validExt && !validMime) {
-      return 'Favicon must be ICO, PNG, WEBP, JPG, or GIF.';
+      return translate(lang, 'upload.faviconFormat');
     }
     return null;
   }
@@ -115,7 +127,7 @@ export function validateUploadFile(file: File, kind: UploadKind): string | null 
       'image/webp',
     ].includes(mime);
     if (!validExt && !validMime) {
-      return 'Unsupported document format. Allowed: PDF, DOC, DOCX, JPG, PNG, or WEBP.';
+      return translate(lang, 'upload.docFormat');
     }
     return null;
   }
@@ -170,7 +182,7 @@ function loadImageElement(srcUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Could not decode image file. Please try another picture.'));
+    img.onerror = () => reject(new Error(translate(getStoredLanguage(), 'upload.decodeFailed')));
     img.src = srcUrl;
   });
 }
@@ -209,7 +221,11 @@ export async function renderThumbnailBlob(
     ctx.drawImage(img, 0, 0, tw, th);
 
     const outMime =
-      sourceBlob.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      sourceBlob.type === 'image/png'
+        ? 'image/png'
+        : sourceBlob.type === 'image/webp'
+          ? 'image/webp'
+          : 'image/jpeg';
     const thumbBlob = await canvasToBlob(canvas, outMime, 0.82);
     return { thumbBlob, width, height };
   } finally {
@@ -290,7 +306,12 @@ export async function prepareImageForUpload(
       if (!ctx) throw new Error('Canvas 2D context unavailable.');
       ctx.drawImage(img, 0, 0, targetW, targetH);
 
-      const targetMime = mime === 'image/png' ? 'image/png' : 'image/jpeg';
+      const targetMime =
+        mime === 'image/png'
+          ? 'image/png'
+          : mime === 'image/webp'
+            ? 'image/webp'
+            : 'image/jpeg';
       const encoded = await canvasToBlob(canvas, targetMime, 0.88);
       if (encoded.size < workingFile.size || scale < 1) {
         finalBlob = encoded;
@@ -308,11 +329,13 @@ export async function prepareImageForUpload(
     let thumbBlob: Blob | null = null;
     if (thumbCtx) {
       thumbCtx.drawImage(img, 0, 0, thumbW, thumbH);
-      thumbBlob = await canvasToBlob(
-        thumbCanvas,
-        mime === 'image/png' ? 'image/png' : 'image/jpeg',
-        0.8
-      );
+      const thumbMime =
+        mime === 'image/png'
+          ? 'image/png'
+          : mime === 'image/webp'
+            ? 'image/webp'
+            : 'image/jpeg';
+      thumbBlob = await canvasToBlob(thumbCanvas, thumbMime, 0.8);
     }
 
     return {
@@ -339,9 +362,10 @@ export interface UploadMediaOptions {
 }
 
 export async function uploadMediaFile(options: UploadMediaOptions): Promise<UploadedMediaResult> {
+  const lang = getStoredLanguage();
   const currentUser = auth.currentUser;
   if (!currentUser) {
-    throw new Error('You must be signed in to upload files.');
+    throw new Error(translate(lang, 'upload.signInRequired'));
   }
 
   const kind: UploadKind = options.kind || 'image';
@@ -398,11 +422,11 @@ export async function uploadMediaFile(options: UploadMediaOptions): Promise<Uplo
       progress?.(15);
     }
   } else {
-    throw new Error('No file was provided to upload.');
+    throw new Error(translate(lang, 'upload.noFileProvided'));
   }
 
   if (uploadBlob.size > MAX_RAW_FILE_BYTES) {
-    throw new Error('Processed file exceeds the 15 MB upload limit.');
+    throw new Error(translate(lang, 'upload.fileTooLarge', { size: 15 }));
   }
 
   const idToken = await currentUser.getIdToken();
@@ -413,6 +437,7 @@ export async function uploadMediaFile(options: UploadMediaOptions): Promise<Uplo
   }
   formData.append('name', finalName.slice(0, 190));
   formData.append('mediaType', mediaType);
+  formData.append('uploadKind', kind);
   if (width > 0) formData.append('width', String(width));
   if (height > 0) formData.append('height', String(height));
   formData.append('registerMedia', options.registerMedia === false ? 'false' : 'true');
@@ -439,19 +464,19 @@ export async function uploadMediaFile(options: UploadMediaOptions): Promise<Uplo
           progress?.(100);
           resolve(parsed as UploadedMediaResult);
         } else {
-          reject(new Error(parsed?.error || `Upload failed with status ${xhr.status}.`));
+          reject(new Error(parsed?.error || translate(lang, 'upload.statusFailed', { status: xhr.status })));
         }
       } catch {
-        reject(new Error(`Upload failed with status ${xhr.status}.`));
+        reject(new Error(translate(lang, 'upload.statusFailed', { status: xhr.status })));
       }
     };
 
     xhr.onerror = () => {
-      reject(new Error('Network error occurred while uploading the file.'));
+      reject(new Error(translate(lang, 'errors.networkError')));
     };
 
     xhr.onabort = () => {
-      reject(new Error('Upload was cancelled.'));
+      reject(new Error(translate(lang, 'upload.uploadCancelled')));
     };
 
     xhr.send(formData);

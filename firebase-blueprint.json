@@ -63,7 +63,7 @@
         "applicationInstructions": { "type": "string", "maxLength": 50000 },
         "applyUrl": { "type": "string", "maxLength": 2000 },
         "applyEmail": { "type": "string", "maxLength": 150 },
-        "status": { "type": "string", "enum": ["active", "draft", "expired", "deleted"] },
+        "status": { "type": "string", "enum": ["active", "draft", "archived", "expired", "deleted"] },
         "views": { "type": "integer" },
         "clicks": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -357,7 +357,8 @@
               "order": { "type": "integer" }
             }
           }
-        }
+        },
+        "demoContentRemoved": { "type": "boolean" }
       }
     },
     "ArticleComment": {

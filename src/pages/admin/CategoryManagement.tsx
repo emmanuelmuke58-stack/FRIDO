@@ -15,19 +15,23 @@ import {
   bulkPermanentDeleteRecords,
   restoreRecord,
 } from '../../lib/services';
-import { cn, generateSlug, safeFormatDate, extractErrorMessage } from '../../lib/utils';
+import { cn, generateSlug, extractErrorMessage } from '../../lib/utils';
 import { invalidatePublicCache } from '../../lib/publicData';
+import { ensureRemoteJobsCategorySeeded } from '../../lib/demoContent';
 import { useAdminAuth } from './AdminLayout';
 import { canPermanentDelete, canRestoreContent } from '../../lib/permissions';
 import { DeleteConfirmModal } from '../../components/admin/DeleteConfirmModal';
 import { ImageUploadField } from '../../components/admin/ImageUploadField';
 import { BulkActionBar, ActionFeedbackBanner, FeedbackState } from '../../components/admin/BulkActionBar';
 import { NavLink } from 'react-router-dom';
+import { useLanguage } from '../../lib/LanguageContext';
+import { translateModuleLabel, translateSubCategory } from '../../lib/i18n';
 
 const MODULES: CategoryItem['module'][] = ['News', 'Jobs', 'Scholarships', 'Tenders', 'Others'];
 
 export function CategoryManagement() {
   const { userProfile } = useAdminAuth();
+  const { t, language, formatDate, formatNumber } = useLanguage();
   const [allCategories, setAllCategories] = useState<CategoryItem[]>([]);
   const [newsList, setNewsList] = useState<NewsItem[]>([]);
   const [oppList, setOppList] = useState<Opportunity[]>([]);
@@ -58,7 +62,22 @@ export function CategoryManagement() {
         getDocs(collection(db, 'news')),
         getDocs(collection(db, 'opportunities')),
       ]);
-      setAllCategories(catSnap.docs.map(d => ({ id: d.id, ...d.data() } as CategoryItem)));
+      let catDocs = catSnap.docs.map(d => ({ id: d.id, ...d.data() } as CategoryItem));
+      const hasRemote = catDocs.some(
+        c =>
+          c.id === 'demo-cat-jobs-remote' ||
+          (c.module === 'Jobs' &&
+            ((c.slug || '').toLowerCase() === 'remote-jobs' ||
+              (c.name || '').trim().toLowerCase() === 'remote jobs'))
+      );
+      if (!hasRemote && canDelete) {
+        const seeded = await ensureRemoteJobsCategorySeeded(userProfile?.role);
+        if (seeded) {
+          const refreshedSnap = await getDocs(query(collection(db, 'categories'), orderBy('name', 'asc')));
+          catDocs = refreshedSnap.docs.map(d => ({ id: d.id, ...d.data() } as CategoryItem));
+        }
+      }
+      setAllCategories(catDocs);
       setNewsList(
         newsSnap.docs
           .map(d => ({ id: d.id, ...d.data() } as NewsItem))
@@ -71,7 +90,7 @@ export function CategoryManagement() {
       );
     } catch (e) {
       console.error(e);
-      setFeedback({ type: 'error', message: 'Failed to load categories.'});
+      setFeedback({ type: 'error', message: t('admin.categories.loadErr') });
     } finally {
       setLoading(false);
     }
@@ -110,18 +129,18 @@ export function CategoryManagement() {
       if (id) {
         await updateDoc(doc(db, 'categories', id), data);
         await logActivity('categories', 'edit', `Updated category: ${data.name} (${data.module})`, id);
-        setFeedback({ type: 'success', message: `Category "${data.name}" updated.` });
+        setFeedback({ type: 'success', message: t('admin.categories.updatedMsg', { name: data.name }) });
       } else {
         const ref = await addDoc(collection(db, 'categories'), data);
         await logActivity('categories', 'create', `Created category: ${data.name} (${data.module})`, ref.id);
-        setFeedback({ type: 'success', message: `Category "${data.name}" created.` });
+        setFeedback({ type: 'success', message: t('admin.categories.createdMsg', { name: data.name }) });
       }
       invalidatePublicCache();
       setFormOpen(false);
       setEditing({ module: 'News'});
       fetchData();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: extractErrorMessage(err, 'Failed to save category.') });
+      setFeedback({ type: 'error', message: extractErrorMessage(err, t('admin.categories.saveErr')) });
     }
   };
 
@@ -129,7 +148,7 @@ export function CategoryManagement() {
   const filtered = sourceList.filter(c => {
     const matchesMod = moduleFilter === 'All'|| moduleFilter === 'Deleted'|| c.module === moduleFilter;
     const matchesSearch =
-      c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (c.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (c.deletedByName || '').toLowerCase().includes(searchTerm.toLowerCase());
     return matchesMod && matchesSearch;
   });
@@ -144,7 +163,7 @@ export function CategoryManagement() {
     try {
       if (targetUsageCount > 0) {
         if (!reassignTargetName) {
-          const msg = 'Please select a replacement category to reassign existing records before deleting.';
+          const msg = t('admin.categories.reassignErr');
           setFeedback({ type: 'error', message: msg });
           throw new Error(msg);
         }
@@ -166,8 +185,8 @@ export function CategoryManagement() {
         setFeedback({
           type: 'success',
           message: targetUsageCount > 0
-            ? `Reassigned ${targetUsageCount} record(s) to "${reassignTargetName}" and permanently deleted "${deleteTarget.name}".`
-            : `Category "${deleteTarget.name}" permanently deleted.`,
+            ? t('admin.categories.reassignedPermMsg', { count: targetUsageCount, target: reassignTargetName, name: deleteTarget.name })
+            : t('admin.categories.permDeletedMsg', { name: deleteTarget.name }),
         });
       } else {
         await softDeleteRecord(
@@ -181,9 +200,9 @@ export function CategoryManagement() {
         setFeedback({
           type: 'success',
           message: targetUsageCount > 0
-            ? `Reassigned ${targetUsageCount} record(s) to "${reassignTargetName}" and moved category "${deleteTarget.name}" to Trash.`
-            : `Category "${deleteTarget.name}" moved to Trash.`,
-          actionLabel: 'View Deleted Categories',
+            ? t('admin.categories.reassignedTrashMsg', { count: targetUsageCount, target: reassignTargetName, name: deleteTarget.name })
+            : t('admin.categories.movedTrashMsg', { name: deleteTarget.name }),
+          actionLabel: t('admin.categories.viewDeleted'),
           onAction: () => {
             setModuleFilter('Deleted');
             setSelectedIds(new Set());
@@ -195,7 +214,7 @@ export function CategoryManagement() {
       setReassignTargetName('');
       await fetchData();
     } catch (err: any) {
-      const msg = extractErrorMessage(err, 'Failed to delete category.');
+      const msg = extractErrorMessage(err, t('admin.categories.deleteFail'));
       setFeedback({ type: 'error', message: msg });
       throw new Error(msg);
     }
@@ -204,10 +223,10 @@ export function CategoryManagement() {
   const handleRestore = async (cat: CategoryItem) => {
     try {
       await restoreRecord('categories', cat.id, 'active', cat.previousStatus, `${cat.name} (${cat.module})`, 'categories');
-      setFeedback({ type: 'success', message: `Restored category "${cat.name}".` });
+      setFeedback({ type: 'success', message: t('admin.categories.restoredMsg', { name: cat.name }) });
       await fetchData();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: extractErrorMessage(err, 'Failed to restore category.') });
+      setFeedback({ type: 'error', message: extractErrorMessage(err, t('admin.categories.restoreFail')) });
     }
   };
 
@@ -215,11 +234,11 @@ export function CategoryManagement() {
     if (!permDeleteTarget) return;
     try {
       await permanentDeleteRecord('categories', permDeleteTarget.id, `${permDeleteTarget.name} (${permDeleteTarget.module})`, 'categories', reason);
-      setFeedback({ type: 'success', message: `Permanently deleted category "${permDeleteTarget.name}".` });
+      setFeedback({ type: 'success', message: t('admin.categories.permDeletedSimple', { name: permDeleteTarget.name }) });
       setPermDeleteTarget(null);
       await fetchData();
     } catch (err: any) {
-      const msg = extractErrorMessage(err, 'Failed to permanently delete category.');
+      const msg = extractErrorMessage(err, t('admin.categories.permDeleteFail'));
       setFeedback({ type: 'error', message: msg });
       throw new Error(msg);
     }
@@ -231,13 +250,13 @@ export function CategoryManagement() {
 
     if (moduleFilter === 'Deleted'|| isPermanentDelete) {
       if (!allowPermanent) {
-        const msg = 'Only Super Administrators can permanently delete categories.';
+        const msg = t('admin.categories.onlySuperAdminPerm');
         setFeedback({ type: 'error', message: msg });
         throw new Error(msg);
       }
       const unusedOrAll = moduleFilter === 'Deleted'? selectedCats : selectedCats.filter(c => getUsageCount(c) === 0);
       if (unusedOrAll.length === 0) {
-        const msg = 'Selected categories are currently in use. Delete them individually to reassign content first.';
+        const msg = t('admin.categories.bulkInUsePermErr');
         setFeedback({ type: 'error', message: msg });
         throw new Error(msg);
       }
@@ -249,11 +268,11 @@ export function CategoryManagement() {
       );
       setFeedback({
         type: res.failed > 0 ? (res.succeeded > 0 ? 'warning': 'error') : 'success',
-        message: `Permanently deleted ${res.succeeded} categor${res.succeeded === 1 ? 'y': 'ies'}.`,
+        message: t('admin.categories.bulkPermDeleted', { count: res.succeeded }),
         details: res.errors,
       });
       if (res.succeeded === 0 && res.failed > 0) {
-        throw new Error(res.errors[0] || 'Failed to delete categories.');
+        throw new Error(res.errors[0] || t('admin.categories.bulkDeleteFail'));
       }
       setSelectedIds(new Set());
       await fetchData();
@@ -264,7 +283,7 @@ export function CategoryManagement() {
     const unused = selectedCats.filter(c => getUsageCount(c) === 0);
 
     if (unused.length === 0) {
-      const msg = 'All selected categories currently contain published/active items. Delete them individually to reassign their content first.';
+      const msg = t('admin.categories.bulkAllInUseErr');
       setFeedback({ type: 'error', message: msg });
       throw new Error(msg);
     }
@@ -278,21 +297,21 @@ export function CategoryManagement() {
 
     const details = [
       ...res.errors,
-      ...inUse.map(c => `Skipped "${c.name}" (${getUsageCount(c)} items in use — reassign individually)`),
+      ...inUse.map(c => t('admin.categories.bulkSkippedInUse', { name: c.name, count: getUsageCount(c) })),
     ];
 
     setFeedback({
       type: res.failed > 0 || inUse.length > 0 ? (res.succeeded > 0 ? 'warning': 'error') : 'success',
-      message: `Moved ${res.succeeded} unused categor${res.succeeded === 1 ? 'y': 'ies'} to Trash.${inUse.length > 0 ? ` ${inUse.length} skipped (in use).` : ''}`,
+      message: `${t('admin.categories.bulkMovedTrash', { count: res.succeeded })}${inUse.length > 0 ? ` ${t('admin.categories.bulkSkippedSummary', { count: inUse.length })}` : ''}`,
       details,
-      actionLabel: res.succeeded > 0 ? 'View Deleted Categories': undefined,
+      actionLabel: res.succeeded > 0 ? t('admin.categories.viewDeleted'): undefined,
       onAction: res.succeeded > 0 ? () => {
         setModuleFilter('Deleted');
         setSelectedIds(new Set());
       } : undefined,
     });
     if (res.succeeded === 0 && res.failed > 0) {
-      throw new Error(res.errors[0] || 'Failed to delete categories.');
+      throw new Error(res.errors[0] || t('admin.categories.bulkDeleteFail'));
     }
     setSelectedIds(new Set());
     await fetchData();
@@ -302,16 +321,16 @@ export function CategoryManagement() {
     <div className="space-y-6 animate-in fade-in duration-500">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">Category Management</h1>
-          <p className="text-sm sm:text-base text-slate-500 mt-1">Organize categories & subcategories across News, Jobs, Scholarships, Tenders, and Opportunities.</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">{t('admin.categories.title')}</h1>
+          <p className="text-sm sm:text-base text-slate-500 mt-1">{t('admin.categories.subtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <NavLink
             to="/admin/trash" className="min-h-[44px] px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50 flex items-center gap-2">
-            <Trash2 size={16} /> Trash
+            <Trash2 size={16} /> {t('admin.opps.trashBtn')}
             {deletedCategories.length > 0 && (
-              <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-red-100 text-red-700">
-                {deletedCategories.length}
+              <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-red-100 text-red-700 tabular-nums">
+                {formatNumber(deletedCategories.length)}
               </span>
             )}
           </NavLink>
@@ -319,7 +338,7 @@ export function CategoryManagement() {
             <button
               onClick={() => { setEditing({ module: 'News'}); setFormOpen(true); }}
               className="flex-1 sm:flex-none min-h-[44px] bg-[#083D91] hover:bg-[#07366D] text-white px-5 sm:px-6 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-lg transition-all">
-              <Plus size={20} /> Add Category
+              <Plus size={20} /> {t('admin.categories.addBtn')}
             </button>
           )}
         </div>
@@ -330,29 +349,29 @@ export function CategoryManagement() {
       {isFormOpen && (
         <div className="bg-white p-4 sm:p-6 rounded-3xl border border-slate-100 shadow-lg space-y-5">
           <div className="flex justify-between items-center">
-            <h3 className="font-bold text-lg text-[#102B4E]">{editing.id ? 'Edit Category': 'Create New Category'}</h3>
+            <h3 className="font-bold text-lg text-[#102B4E]">{editing.id ? t('admin.categories.editTitle') : t('admin.categories.createTitle')}</h3>
             <button onClick={() => setFormOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-600"><X size={20} /></button>
           </div>
           <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Category Name</label>
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.categories.nameLabel')}</label>
               <input
                 required
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm" value={editing.name || ''}
                 onChange={e => setEditing({ ...editing, name: e.target.value, slug: editing.id ? editing.slug : generateSlug(e.target.value) })}
-                placeholder="e.g., Technology, Government, Fellowships"/>
+                placeholder={t('admin.categories.namePlaceholder')}/>
             </div>
             <div className="space-y-1">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Module</label>
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.categories.moduleLabel')}</label>
               <select
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm" value={editing.module || 'News'}
                 onChange={e => setEditing({ ...editing, module: e.target.value as CategoryItem['module'] })}
               >
-                {MODULES.map(m => <option key={m} value={m}>{m}</option>)}
+                {MODULES.map(m => <option key={m} value={m}>{translateModuleLabel(language, m)}</option>)}
               </select>
             </div>
             <div className="space-y-1">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">URL Slug</label>
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.categories.slugLabel')}</label>
               <input
                 required
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono" value={editing.slug || ''}
@@ -360,15 +379,15 @@ export function CategoryManagement() {
               />
             </div>
             <div className="space-y-1">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Parent Category (Optional for Subcategories)</label>
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.categories.parentLabel')}</label>
               <input
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm" value={editing.parentCategory || ''}
                 onChange={e => setEditing({ ...editing, parentCategory: e.target.value })}
-                placeholder="Leave blank for top-level"/>
+                placeholder={t('admin.categories.parentPlaceholder')}/>
             </div>
             <div className="md:col-span-2">
               <ImageUploadField
-                label="Category Thumbnail / Cover Image (Optional)"
+                label={t('admin.categories.imageLabel')}
                 value={editing.imageUrl || ''}
                 aspectHint="4:3"
                 onChange={(url, meta) =>
@@ -381,9 +400,9 @@ export function CategoryManagement() {
               />
             </div>
             <div className="md:col-span-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-2">
-              <button type="button" onClick={() => setFormOpen(false)} className="min-h-[44px] px-5 py-2.5 bg-slate-100 rounded-xl text-sm font-bold text-slate-600">Cancel</button>
+              <button type="button" onClick={() => setFormOpen(false)} className="min-h-[44px] px-5 py-2.5 bg-slate-100 rounded-xl text-sm font-bold text-slate-600">{t('common.cancel')}</button>
               <button type="submit" className="min-h-[44px] px-6 py-2.5 bg-teal-500 hover:bg-teal-600 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2">
-                <Save size={16} /> Save Category
+                <Save size={16} /> {t('admin.categories.saveBtn')}
               </button>
             </div>
           </form>
@@ -394,7 +413,7 @@ export function CategoryManagement() {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
           <input
-            type="text" placeholder="Search categories..." className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:outline-none" value={searchTerm}
+            type="text" placeholder={t('admin.categories.searchPlaceholder')} className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:outline-none" value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
           />
         </div>
@@ -410,7 +429,11 @@ export function CategoryManagement() {
                   : (m === 'Deleted'? "bg-red-50 text-red-600 hover:bg-red-100": "bg-slate-50 text-slate-500 hover:bg-slate-100")
               )}
             >
-              {m === 'Deleted'? `Deleted (${deletedCategories.length})` : m}
+              {m === 'Deleted'
+                ? t('admin.categories.deletedTab', { count: formatNumber(deletedCategories.length) })
+                : m === 'All'
+                  ? t('common.all')
+                  : translateModuleLabel(language, m)}
             </button>
           ))}
         </div>
@@ -425,14 +448,14 @@ export function CategoryManagement() {
         onSelectAllFiltered={() => setSelectedIds(new Set(filtered.map(c => c.id)))}
         onClearSelection={() => setSelectedIds(new Set())}
         onBulkDelete={() => setBulkDeleteOpen(true)}
-        bulkDeleteLabel={moduleFilter === 'Deleted'? 'Permanently Delete': 'Delete Selected'}
+        bulkDeleteLabel={moduleFilter === 'Deleted'? t('admin.opps.bulkPermLabel') : t('admin.bulk.deleteSelected')}
         canDelete={moduleFilter === 'Deleted'? allowPermanent : canDelete}
       />
 
       {/* Mobile Card List */}
       <div className="md:hidden space-y-3">
         {loading ? (
-          <div className="bg-white p-12 rounded-2xl border border-slate-100 text-center text-slate-400">Loading categories...</div>
+          <div className="bg-white p-12 rounded-2xl border border-slate-100 text-center text-slate-400">{t('admin.categories.loading')}</div>
         ) : filtered.map(cat => {
           const isDeleted = cat.status === 'deleted';
           const count = getUsageCount(cat);
@@ -459,27 +482,27 @@ export function CategoryManagement() {
                     )}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-[#102B4E] break-words">{cat.name}</p>
+                    <p className="text-sm font-bold text-[#102B4E] break-words">{translateSubCategory(language, cat.name)}</p>
                     <p className="text-[11px] font-mono text-slate-400 break-all">
-                      /{cat.slug}{cat.parentCategory ? ` • Sub of ${cat.parentCategory}` : ''}
+                      /{cat.slug}{cat.parentCategory ? ` • ${t('admin.categories.subOf', { parent: cat.parentCategory })}` : ''}
                     </p>
                   </div>
                 </div>
-                <span className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg text-[11px] font-bold flex-shrink-0">{cat.module}</span>
+                <span className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg text-[11px] font-bold flex-shrink-0">{translateModuleLabel(language, cat.module)}</span>
               </div>
 
               <div>
                 {isDeleted ? (
                   <div className="text-xs text-red-600 font-medium">
-                    <p>Deleted {safeFormatDate(cat.deletedAt, 'MMM dd, yyyy HH:mm')}{cat.deletedByName ? ` by ${cat.deletedByName}` : ''}</p>
-                    {cat.deleteReason && <p className="text-slate-500 italic">Reason: {cat.deleteReason}</p>}
+                    <p>{t('admin.opps.deletedBy', { date: formatDate(cat.deletedAt, 'short') })}{cat.deletedByName ? ` ${t('admin.news.deletedBy', { name: cat.deletedByName })}` : ''}</p>
+                    {cat.deleteReason && <p className="text-slate-500 italic">{t('admin.opps.reasonPrefix', { reason: cat.deleteReason })}</p>}
                   </div>
                 ) : (
                   <span className={cn(
-                    "inline-block px-2.5 py-1 rounded-lg text-xs font-bold",
+                    "inline-block px-2.5 py-1 rounded-lg text-xs font-bold tabular-nums",
                     count > 0 ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"
                   )}>
-                    {count} {count === 1 ? 'record' : 'records'}
+                    {count === 1 ? t('admin.categories.recordSingular', { count: formatNumber(count) }) : t('admin.categories.recordPlural', { count: formatNumber(count) })}
                   </span>
                 )}
               </div>
@@ -492,7 +515,7 @@ export function CategoryManagement() {
                         onClick={() => handleRestore(cat)}
                         className="min-h-[40px] px-3 py-2 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-xl inline-flex items-center gap-1.5 transition-all"
                       >
-                        <RotateCcw size={14} /> Restore
+                        <RotateCcw size={14} /> {t('admin.opps.restore')}
                       </button>
                     )}
                     {allowPermanent && (
@@ -500,7 +523,7 @@ export function CategoryManagement() {
                         onClick={() => setPermDeleteTarget(cat)}
                         className="min-h-[40px] px-3 py-2 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-xl inline-flex items-center gap-1.5 transition-all"
                       >
-                        <Trash2 size={14} /> Delete Forever
+                        <Trash2 size={14} /> {t('admin.opps.deleteForever')}
                       </button>
                     )}
                   </>
@@ -510,14 +533,14 @@ export function CategoryManagement() {
                       onClick={() => { setEditing(cat); setFormOpen(true); }}
                       className="min-h-[40px] px-3 py-2 text-xs font-bold text-slate-600 bg-slate-50 hover:text-teal-600 hover:bg-teal-50 rounded-xl inline-flex items-center gap-1.5 transition-all"
                     >
-                      <Edit size={14} /> Edit
+                      <Edit size={14} /> {t('common.edit')}
                     </button>
                     {canDelete && (
                       <button
                         onClick={() => { setDeleteTarget(cat); setReassignTargetName(''); }}
                         className="min-h-[40px] px-3 py-2 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-xl inline-flex items-center gap-1.5 transition-all"
                       >
-                        <Trash2 size={14} /> Delete
+                        <Trash2 size={14} /> {t('common.delete')}
                       </button>
                     )}
                   </>
@@ -528,7 +551,7 @@ export function CategoryManagement() {
         })}
         {!loading && filtered.length === 0 && (
           <div className="bg-white p-12 rounded-2xl border border-slate-100 text-center text-slate-400 italic">
-            {moduleFilter === 'Deleted' ? 'No deleted categories in Trash.' : 'No categories created yet. Add custom categories above to manage and organize content.'}
+            {moduleFilter === 'Deleted' ? t('admin.categories.emptyDeleted') : t('admin.categories.emptyAll')}
           </div>
         )}
       </div>
@@ -539,17 +562,17 @@ export function CategoryManagement() {
           <thead>
             <tr className="bg-slate-50 border-b border-slate-100">
               <th className="w-12 px-5 py-4"></th>
-              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Category</th>
-              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Module</th>
+              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.categories.colCategory')}</th>
+              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.categories.colModule')}</th>
               <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                {moduleFilter === 'Deleted'? 'Deletion Details': 'Linked Content'}
+                {moduleFilter === 'Deleted'? t('admin.categories.colDeletion') : t('admin.categories.colLinked')}
               </th>
-              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest text-right">Actions</th>
+              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest text-right">{t('common.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
             {loading ? (
-              <tr><td colSpan={5} className="p-12 text-center text-slate-400">Loading categories...</td></tr>
+              <tr><td colSpan={5} className="p-12 text-center text-slate-400">{t('admin.categories.loading')}</td></tr>
             ) : filtered.map(cat => {
               const isDeleted = cat.status === 'deleted';
               const count = getUsageCount(cat);
@@ -576,27 +599,27 @@ export function CategoryManagement() {
                         )}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#102B4E]">{cat.name}</p>
+                        <p className="text-sm font-bold text-[#102B4E]">{translateSubCategory(language, cat.name)}</p>
                         <p className="text-[11px] font-mono text-slate-400">
-                          /{cat.slug}{cat.parentCategory ? ` • Sub of ${cat.parentCategory}` : ''}
+                          /{cat.slug}{cat.parentCategory ? ` • ${t('admin.categories.subOf', { parent: cat.parentCategory })}` : ''}
                         </p>
                       </div>
                     </div>
                   </td>
                   <td className="px-5 py-4">
-                    <span className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg text-xs font-bold">{cat.module}</span>
+                    <span className="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg text-xs font-bold">{translateModuleLabel(language, cat.module)}</span>
                   </td>
                   <td className="px-5 py-4">
                     {isDeleted ? (
                       <div className="text-xs text-red-600 font-medium">
-                        <p>Deleted {safeFormatDate(cat.deletedAt, 'MMM dd, yyyy HH:mm')}{cat.deletedByName ? ` by ${cat.deletedByName}` : ''}</p>
-                        {cat.deleteReason && <p className="text-slate-500 italic">Reason: {cat.deleteReason}</p>}
+                        <p>{t('admin.opps.deletedBy', { date: formatDate(cat.deletedAt, 'short') })}{cat.deletedByName ? ` ${t('admin.news.deletedBy', { name: cat.deletedByName })}` : ''}</p>
+                        {cat.deleteReason && <p className="text-slate-500 italic">{t('admin.opps.reasonPrefix', { reason: cat.deleteReason })}</p>}
                       </div>
                     ) : (
                       <span className={cn(
-                        "px-2.5 py-1 rounded-lg text-xs font-bold",
+                        "px-2.5 py-1 rounded-lg text-xs font-bold tabular-nums",
                         count > 0 ? "bg-amber-50 text-amber-700": "bg-emerald-50 text-emerald-700")}>
-                        {count} {count === 1 ? 'record': 'records'}
+                        {count === 1 ? t('admin.categories.recordSingular', { count: formatNumber(count) }) : t('admin.categories.recordPlural', { count: formatNumber(count) })}
                       </span>
                     )}
                   </td>
@@ -608,14 +631,14 @@ export function CategoryManagement() {
                             <button
                               onClick={() => handleRestore(cat)}
                               className="px-3 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg inline-flex items-center gap-1 transition-all">
-                              <RotateCcw size={14} /> Restore
+                              <RotateCcw size={14} /> {t('admin.opps.restore')}
                             </button>
                           )}
                           {allowPermanent && (
                             <button
                               onClick={() => setPermDeleteTarget(cat)}
                               className="px-3 py-1.5 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg inline-flex items-center gap-1 transition-all">
-                              <Trash2 size={14} /> Delete Forever
+                              <Trash2 size={14} /> {t('admin.opps.deleteForever')}
                             </button>
                           )}
                         </>
@@ -624,13 +647,13 @@ export function CategoryManagement() {
                           <button
                             onClick={() => { setEditing(cat); setFormOpen(true); }}
                             className="px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-teal-600 hover:bg-teal-50 rounded-lg inline-flex items-center gap-1 transition-all">
-                            <Edit size={14} /> Edit
+                            <Edit size={14} /> {t('common.edit')}
                           </button>
                           {canDelete && (
                             <button
                               onClick={() => { setDeleteTarget(cat); setReassignTargetName(''); }}
                               className="px-3 py-1.5 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg inline-flex items-center gap-1 transition-all">
-                              <Trash2 size={14} /> Delete
+                              <Trash2 size={14} /> {t('common.delete')}
                             </button>
                           )}
                         </>
@@ -643,7 +666,7 @@ export function CategoryManagement() {
             {!loading && filtered.length === 0 && (
               <tr>
                 <td colSpan={5} className="p-16 text-center text-slate-400 italic">
-                  {moduleFilter === 'Deleted'? 'No deleted categories in Trash.': 'No categories created yet. Add custom categories above to manage and organize content.'}
+                  {moduleFilter === 'Deleted'? t('admin.categories.emptyDeleted') : t('admin.categories.emptyAll')}
                 </td>
               </tr>
             )}
@@ -656,13 +679,13 @@ export function CategoryManagement() {
         isOpen={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDeleteConfirm}
-        title="Delete Category?" itemName={deleteTarget?.name}
+        title={t('admin.categories.modalTitle')} itemName={deleteTarget?.name}
         description={
           targetUsageCount > 0
-            ? `This category is currently used by ${targetUsageCount} record(s). Reassign those records to another category before removing it so published content is preserved safely.`
-            : `Are you sure you want to delete "${deleteTarget?.name}"? It will be moved to Trash.`
+            ? t('admin.categories.modalReassignDesc', { count: targetUsageCount })
+            : t('admin.categories.modalSoftDesc', { name: deleteTarget?.name || '' })
         }
-        confirmLabel={targetUsageCount > 0 ? 'Reassign & Move to Trash': 'Move to Trash'}
+        confirmLabel={targetUsageCount > 0 ? t('admin.categories.modalReassignBtn') : t('admin.opps.modalMoveTrash')}
         allowPermanentOption={allowPermanent}
         disableConfirm={targetUsageCount > 0 && !reassignTargetName}
         extraContent={
@@ -670,7 +693,7 @@ export function CategoryManagement() {
             <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl space-y-3">
               <div className="flex items-start gap-2.5 text-xs text-amber-800 font-bold">
                 <AlertTriangle size={16} className="flex-shrink-0 mt-0.5 text-amber-600"/>
-                <span>{targetUsageCount} record(s) rely on "{deleteTarget?.name}". Select a replacement category:</span>
+                <span>{t('admin.categories.reassignedWarn', { count: targetUsageCount, name: deleteTarget?.name || '' })}</span>
               </div>
               {availableReassignments.length > 0 ? (
                 <div className="flex items-center gap-2">
@@ -679,7 +702,7 @@ export function CategoryManagement() {
                     value={reassignTargetName}
                     onChange={e => setReassignTargetName(e.target.value)}
                     className="w-full min-w-0 flex-1 min-h-[42px] p-2.5 bg-white border border-amber-300 rounded-xl text-sm font-medium">
-                    <option value="">-- Choose replacement category --</option>
+                    <option value="">{t('admin.categories.chooseReplacement')}</option>
                     {availableReassignments.map(c => (
                       <option key={c.id} value={c.name}>{c.name}</option>
                     ))}
@@ -687,7 +710,7 @@ export function CategoryManagement() {
                 </div>
               ) : (
                 <p className="text-xs text-red-700 font-medium">
-                  No other {deleteTarget?.module} category exists yet. Create another {deleteTarget?.module} category first to reassign these items.
+                  {t('admin.categories.noReplacement', { module: translateModuleLabel(language, deleteTarget?.module) })}
                 </p>
               )}
             </div>
@@ -699,8 +722,8 @@ export function CategoryManagement() {
         isOpen={Boolean(permDeleteTarget)}
         onClose={() => setPermDeleteTarget(null)}
         onConfirm={handleConfirmPermanent}
-        title="Permanently Delete Category?" itemName={permDeleteTarget?.name}
-        description="This category will be permanently erased from Firestore and cannot be restored." confirmLabel="Delete Forever" isPermanent
+        title={t('admin.categories.modalPermTitle')} itemName={permDeleteTarget?.name}
+        description={t('admin.categories.modalPermDesc')} confirmLabel={t('admin.opps.deleteForever')} isPermanent
         requireTypeDelete
       />
 
@@ -708,10 +731,13 @@ export function CategoryManagement() {
         isOpen={bulkDeleteOpen}
         onClose={() => setBulkDeleteOpen(false)}
         onConfirm={handleBulkDeleteConfirm}
-        title={moduleFilter === 'Deleted'? `Permanently Delete ${selectedIds.size} Deleted Categories?`
-          : `Delete ${selectedIds.size} Selected Categories?`}
-        description={moduleFilter === 'Deleted'? 'Selected trashed categories will be permanently erased from Firestore.': 'Unused selected categories will be moved to Trash. Any selected categories that are still referenced by active/published records will be skipped so content is never orphaned.'}
-        confirmLabel={moduleFilter === 'Deleted'? 'Delete Forever': 'Move to Trash'}
+        title={moduleFilter === 'Deleted'
+          ? t('admin.categories.modalBulkPermTitle', { count: selectedIds.size })
+          : t('admin.categories.modalBulkTrashTitle', { count: selectedIds.size })}
+        description={moduleFilter === 'Deleted'
+          ? t('admin.categories.modalBulkPermDesc')
+          : t('admin.categories.modalBulkTrashDesc')}
+        confirmLabel={moduleFilter === 'Deleted'? t('admin.opps.deleteForever') : t('admin.opps.modalMoveTrash')}
         isPermanent={moduleFilter === 'Deleted'}
         allowPermanentOption={moduleFilter !== 'Deleted'&& allowPermanent}
         requireTypeDelete={moduleFilter === 'Deleted'}

@@ -492,6 +492,18 @@ async function startServer() {
           return;
         }
 
+        const body = req.body as Record<string, string | undefined>;
+        const uploadKind = (body.uploadKind || '').trim();
+        if (
+          uploadKind === 'logo' &&
+          !['image/png', 'image/jpeg', 'image/webp'].includes(detectedMime)
+        ) {
+          res.status(415).json({
+            error: 'Company logo must be a PNG, JPG, JPEG, or WebP image.',
+          });
+          return;
+        }
+
         let thumbBuffer: Buffer | null = null;
         let thumbMime: string | undefined;
         if (thumbFile && thumbFile.buffer && thumbFile.buffer.length > 0) {
@@ -510,7 +522,6 @@ async function startServer() {
           }
         }
 
-        const body = req.body as Record<string, string | undefined>;
         const requestedReplaceId = body.replaceAssetId?.trim();
         let assetId = `ast_${crypto.randomBytes(10).toString('hex')}`;
         let existingCreatedAt: string | undefined;
@@ -783,7 +794,7 @@ async function startServer() {
     res.setHeader('Content-Length', String(entry.buffer.length));
     res.setHeader(
       'Cache-Control',
-      hasVersionQuery ? 'public, max-age=31536000, immutable' : 'public, max-age=3600, stale-while-revalidate=86400'
+      hasVersionQuery ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate'
     );
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.status(200).send(entry.buffer);
@@ -857,7 +868,7 @@ async function startServer() {
     );
     res.setHeader(
       'Cache-Control',
-      hasVersionQuery ? 'public, max-age=31536000, immutable' : 'public, max-age=3600, stale-while-revalidate=86400'
+      hasVersionQuery ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate'
     );
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.status(200).send(entry.buffer);

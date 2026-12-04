@@ -11,13 +11,16 @@ import './index.css';
 import { registerSW } from 'virtual:pwa-register';
 import { SettingsProvider } from './lib/SettingsContext';
 import { LanguageProvider } from './lib/LanguageContext';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
 
 registerSW({ immediate: true });
 
 createRoot(document.getElementById('root')!).render(
-  <LanguageProvider>
-    <SettingsProvider>
-      <App />
-    </SettingsProvider>
-  </LanguageProvider>
+  <ErrorBoundary>
+    <LanguageProvider>
+      <SettingsProvider>
+        <App />
+      </SettingsProvider>
+    </LanguageProvider>
+  </ErrorBoundary>
 );

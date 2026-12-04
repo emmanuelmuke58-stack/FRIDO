@@ -12,6 +12,9 @@ import {
 } from 'lucide-react';
 import { cn, safeDate, safeFormatDate } from '../../lib/utils';
 import { subDays, format, isAfter } from 'date-fns';
+import { DemoContentCard } from '../../components/admin/DemoContentCard';
+import { useLanguage } from '../../lib/LanguageContext';
+import { translateCategory } from '../../lib/i18n';
 
 const COLORS = ['#083D91', '#14B8A6', '#6366F1', '#F59E0B', '#EF4444'];
 
@@ -24,27 +27,30 @@ interface StatCardProps {
   to: string;
 }
 
-const StatCard = ({ title, value, change, icon: Icon, color, to }: StatCardProps) => (
-  <NavLink
-    to={to}
-    className="bg-white p-4 sm:p-5 lg:p-6 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md hover:border-teal-200 transition-all block group min-w-0">
-    <div className="flex justify-between items-start mb-3.5 sm:mb-4">
-      <div className={cn("p-2.5 sm:p-3 rounded-xl transition-transform group-hover:scale-110", color)}>
-        <Icon size={22} />
-      </div>
-      {change !== null && (
-        <div className={cn(
-          "flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full",
-          change >= 0 ? "bg-emerald-50 text-emerald-600": "bg-red-50 text-red-600")}>
-          {change >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-          {Math.abs(change)}%
+const StatCard = ({ title, value, change, icon: Icon, color, to }: StatCardProps) => {
+  const { formatNumber } = useLanguage();
+  return (
+    <NavLink
+      to={to}
+      className="bg-white p-4 sm:p-5 lg:p-6 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md hover:border-teal-200 transition-all block group min-w-0">
+      <div className="flex justify-between items-start mb-3.5 sm:mb-4">
+        <div className={cn("p-2.5 sm:p-3 rounded-xl transition-transform group-hover:scale-110", color)}>
+          <Icon size={22} />
         </div>
-      )}
-    </div>
-    <h3 className="text-slate-500 text-xs sm:text-sm font-medium truncate">{title}</h3>
-    <p className="text-2xl sm:text-3xl font-bold text-[#102B4E] mt-1 tabular-nums">{value.toLocaleString()}</p>
-  </NavLink>
-);
+        {change !== null && (
+          <div className={cn(
+            "flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full",
+            change >= 0 ? "bg-emerald-50 text-emerald-600": "bg-red-50 text-red-600")}>
+            {change >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+            {formatNumber(Math.abs(change))}%
+          </div>
+        )}
+      </div>
+      <h3 className="text-slate-500 text-xs sm:text-sm font-medium truncate">{title}</h3>
+      <p className="text-2xl sm:text-3xl font-bold text-[#102B4E] mt-1 tabular-nums">{formatNumber(value)}</p>
+    </NavLink>
+  );
+};
 
 function calculatePeriodChange(items: any[], dateField: string): number | null {
   const now = new Date();
@@ -70,6 +76,7 @@ function calculatePeriodChange(items: any[], dateField: string): number | null {
 }
 
 export function AdminOverview() {
+  const { t, language, formatDate, formatNumber } = useLanguage();
   const [stats, setStats] = React.useState({
     publishedNews: 0,
     draftNews: 0,
@@ -83,13 +90,12 @@ export function AdminOverview() {
     clicks: 0
   });
   const [changes, setChanges] = React.useState<Record<string, number | null>>({});
-  const [trafficData, setTrafficData] = React.useState<any[]>([]);
-  const [categoryData, setCategoryData] = React.useState<any[]>([]);
+  const [rawTrafficDays, setRawTrafficDays] = React.useState<{ dateIso: string; views: number }[]>([]);
+  const [rawCategories, setRawCategories] = React.useState<{ key: string; value: number }[]>([]);
   const [loading, setLoading] = React.useState(true);
 
-  React.useEffect(() => {
-    const fetchStats = async () => {
-      try {
+  const fetchStats = React.useCallback(async () => {
+    try {
         const [newsSnap, oppsSnap, usersSnap, subsSnap, analyticsSnap] = await Promise.all([
           getDocs(collection(db, 'news')),
           getDocs(collection(db, 'opportunities')),
@@ -104,12 +110,12 @@ export function AdminOverview() {
         const analytics = analyticsSnap.docs.map(d => d.data());
 
         // Last 7 days traffic distribution (real counts per day)
-        const chartDays: any[] = [];
+        const chartDays: { dateIso: string; views: number }[] = [];
         for (let i = 6; i >= 0; i--) {
           const d = subDays(new Date(), i);
           const dateKey = format(d, 'yyyy-MM-dd');
           const dayViews = analytics.filter(a => a.timestamp && safeFormatDate(a.timestamp, 'yyyy-MM-dd', '') === dateKey).length;
-          chartDays.push({ name: format(d, 'MMM dd'), views: dayViews });
+          chartDays.push({ dateIso: dateKey, views: dayViews });
         }
 
         const publishedNews = news.filter(n => n.status === 'published');
@@ -143,22 +149,34 @@ export function AdminOverview() {
           visitors: calculatePeriodChange(analytics, 'timestamp')
         });
 
-        setTrafficData(chartDays);
-        setCategoryData([
-          { name: 'Jobs', value: jobs.length },
-          { name: 'Scholarships', value: scholarships.length },
-          { name: 'Tenders', value: tenders.length },
-          { name: 'Others', value: others.length },
-          { name: 'News', value: publishedNews.length }
+        setRawTrafficDays(chartDays);
+        setRawCategories([
+          { key: 'Jobs', value: jobs.length },
+          { key: 'Scholarships', value: scholarships.length },
+          { key: 'Tenders', value: tenders.length },
+          { key: 'Others', value: others.length },
+          { key: 'News', value: publishedNews.length }
         ]);
       } catch (e) {
         console.error(e);
       } finally {
         setLoading(false);
       }
-    };
-    fetchStats();
   }, []);
+
+  React.useEffect(() => {
+    fetchStats();
+  }, [fetchStats]);
+
+  const trafficData = React.useMemo(
+    () => rawTrafficDays.map(d => ({ name: formatDate(d.dateIso, 'short'), views: d.views })),
+    [rawTrafficDays, formatDate]
+  );
+
+  const categoryData = React.useMemo(
+    () => rawCategories.map(c => ({ name: translateCategory(language, c.key), value: c.value })),
+    [rawCategories, language]
+  );
 
   if (loading) return (
     <div className="flex items-center justify-center h-[60vh]">
@@ -169,29 +187,29 @@ export function AdminOverview() {
   return (
     <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-700">
       <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">Overview</h1>
-        <p className="text-sm sm:text-base text-slate-500 mt-1.5">Real-time overview of Rwanda Opportunities content, users, and traffic.</p>
+        <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">{t('admin.overview.heading')}</h1>
+        <p className="text-sm sm:text-base text-slate-500 mt-1.5">{t('admin.overview.realtimeSubtitle')}</p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4 sm:gap-5">
-        <StatCard title="Published News" value={stats.publishedNews} change={changes.publishedNews ?? null} icon={Newspaper} color="bg-blue-50 text-blue-600" to="/admin/news"/>
-        <StatCard title="Draft News" value={stats.draftNews} change={changes.draftNews ?? null} icon={FileEdit} color="bg-amber-50 text-amber-600" to="/admin/news"/>
-        <StatCard title="Active Jobs" value={stats.jobs} change={changes.jobs ?? null} icon={Briefcase} color="bg-teal-50 text-teal-600" to="/admin/jobs"/>
-        <StatCard title="Scholarships" value={stats.scholarships} change={changes.scholarships ?? null} icon={GraduationCap} color="bg-indigo-50 text-indigo-600" to="/admin/scholarships"/>
-        <StatCard title="Active Tenders" value={stats.tenders} change={changes.tenders ?? null} icon={ClipboardList} color="bg-sky-50 text-sky-600" to="/admin/tenders"/>
-        <StatCard title="Other Opportunities" value={stats.others} change={changes.others ?? null} icon={Star} color="bg-emerald-50 text-emerald-600" to="/admin/opportunities"/>
-        <StatCard title="Registered Users" value={stats.users} change={null} icon={Users} color="bg-slate-100 text-slate-700" to="/admin/users"/>
-        <StatCard title="Subscribers" value={stats.subscribers} change={changes.subscribers ?? null} icon={Mail} color="bg-pink-50 text-pink-600" to="/admin/newsletter"/>
-        <StatCard title="Unique Visitors" value={stats.visitors} change={changes.visitors ?? null} icon={Eye} color="bg-purple-50 text-purple-600" to="/admin/reports"/>
-        <StatCard title="App Clicks" value={stats.clicks} change={null} icon={MousePointer2} color="bg-orange-50 text-orange-600" to="/admin/reports"/>
+        <StatCard title={t('admin.overview.publishedNews')} value={stats.publishedNews} change={changes.publishedNews ?? null} icon={Newspaper} color="bg-blue-50 text-blue-600" to="/admin/news"/>
+        <StatCard title={t('admin.overview.draftNews')} value={stats.draftNews} change={changes.draftNews ?? null} icon={FileEdit} color="bg-amber-50 text-amber-600" to="/admin/news"/>
+        <StatCard title={t('admin.overview.activeJobs')} value={stats.jobs} change={changes.jobs ?? null} icon={Briefcase} color="bg-teal-50 text-teal-600" to="/admin/jobs"/>
+        <StatCard title={t('admin.overview.scholarships')} value={stats.scholarships} change={changes.scholarships ?? null} icon={GraduationCap} color="bg-indigo-50 text-indigo-600" to="/admin/scholarships"/>
+        <StatCard title={t('admin.overview.tenders')} value={stats.tenders} change={changes.tenders ?? null} icon={ClipboardList} color="bg-sky-50 text-sky-600" to="/admin/tenders"/>
+        <StatCard title={t('admin.overview.otherOpps')} value={stats.others} change={changes.others ?? null} icon={Star} color="bg-emerald-50 text-emerald-600" to="/admin/opportunities"/>
+        <StatCard title={t('admin.overview.registeredUsers')} value={stats.users} change={null} icon={Users} color="bg-slate-100 text-slate-700" to="/admin/users"/>
+        <StatCard title={t('admin.overview.subscribers')} value={stats.subscribers} change={changes.subscribers ?? null} icon={Mail} color="bg-pink-50 text-pink-600" to="/admin/newsletter"/>
+        <StatCard title={t('admin.overview.uniqueVisitors')} value={stats.visitors} change={changes.visitors ?? null} icon={Eye} color="bg-purple-50 text-purple-600" to="/admin/reports"/>
+        <StatCard title={t('admin.overview.appClicks')} value={stats.clicks} change={null} icon={MousePointer2} color="bg-orange-50 text-orange-600" to="/admin/reports"/>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8">
         {/* Traffic Chart */}
         <div className="bg-white p-5 sm:p-6 lg:p-8 rounded-2xl border border-slate-100 shadow-sm min-w-0">
           <div className="flex flex-wrap justify-between items-center gap-2 mb-5 sm:mb-8">
-            <h3 className="font-bold text-base sm:text-lg">Website Traffic (Last 7 Days)</h3>
-            <NavLink to="/admin/reports" className="text-xs font-bold text-teal-600 hover:underline">View Report</NavLink>
+            <h3 className="font-bold text-base sm:text-lg">{t('admin.overview.traffic7d')}</h3>
+            <NavLink to="/admin/reports" className="text-xs font-bold text-teal-600 hover:underline">{t('admin.overview.viewReport')}</NavLink>
           </div>
           <div className="h-[240px] sm:h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
@@ -208,7 +226,7 @@ export function AdminOverview() {
                 <Tooltip
                   contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1)'}}
                 />
-                <Area type="monotone" dataKey="views" stroke="#14B8A6" strokeWidth={3} fillOpacity={1} fill="url(#colorViews)"/>
+                <Area type="monotone" dataKey="views" name={t('admin.overview.viewsTooltip')} stroke="#14B8A6" strokeWidth={3} fillOpacity={1} fill="url(#colorViews)"/>
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -217,8 +235,8 @@ export function AdminOverview() {
         {/* Category Distribution */}
         <div className="bg-white p-5 sm:p-6 lg:p-8 rounded-2xl border border-slate-100 shadow-sm min-w-0">
           <div className="flex flex-wrap justify-between items-center gap-2 mb-5 sm:mb-8">
-            <h3 className="font-bold text-base sm:text-lg">Content Distribution</h3>
-            <NavLink to="/admin/reports" className="text-xs font-bold text-teal-600 hover:underline">Full Analytics</NavLink>
+            <h3 className="font-bold text-base sm:text-lg">{t('admin.overview.contentDistribution')}</h3>
+            <NavLink to="/admin/reports" className="text-xs font-bold text-teal-600 hover:underline">{t('admin.overview.fullAnalytics')}</NavLink>
           </div>
           <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
             <div className="w-full sm:flex-1 h-[220px] sm:h-[260px] min-w-0">
@@ -243,13 +261,15 @@ export function AdminOverview() {
                 <div key={entry.name} className="flex items-center gap-2 min-w-0">
                   <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: COLORS[index % COLORS.length] }} />
                   <span className="text-xs font-medium text-slate-600 truncate">{entry.name}</span>
-                  <span className="text-xs font-bold text-slate-900 ml-auto tabular-nums">{entry.value}</span>
+                  <span className="text-xs font-bold text-slate-900 ml-auto tabular-nums">{formatNumber(entry.value)}</span>
                 </div>
               ))}
             </div>
           </div>
         </div>
       </div>
+
+      <DemoContentCard onChanged={fetchStats} />
     </div>
   );
 }

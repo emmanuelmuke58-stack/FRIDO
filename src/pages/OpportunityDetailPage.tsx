@@ -38,16 +38,26 @@ import {
   Hash,
   ClipboardCheck,
   DollarSign,
+  RefreshCw,
 } from 'lucide-react';
 import { Facebook, X, Linkedin, WhatsApp, Pinterest } from '../components/ui/SocialIcons';
 import DOMPurify from 'dompurify';
-import { cn, safeDate, safeFormatDate } from '../lib/utils';
+import { cn, generateSlug, safeDate } from '../lib/utils';
 import {
   isOpportunityExpired,
   getOpportunityRoutePath,
   PUBLIC_DATA_UPDATED_EVENT,
 } from '../lib/publicData';
 import { useSettings } from '../lib/SettingsContext';
+import { CompanyLogo } from '../components/ui/CompanyLogo';
+import { useLanguage } from '../lib/LanguageContext';
+import {
+  localizeDefaultSettingText,
+  translateCategory,
+  translateExperience,
+  translateJobType,
+  translateSubCategory,
+} from '../lib/i18n';
 
 function hasRichContent(htmlOrText?: string): boolean {
   if (!htmlOrText) return false;
@@ -67,14 +77,16 @@ function normalizeExternalUrl(raw?: string): string {
 }
 
 function SidebarAdBanner({ ad }: { ad: ArticleAdBanner }) {
+  const { language, t } = useLanguage();
   const trimmedLink = (ad.linkUrl || '').trim();
   const isInternal = trimmedLink.startsWith('/');
-  const label = ad.label?.trim();
+  const label = ad.label?.trim() ? localizeDefaultSettingText(language, ad.label) : '';
+  const localizedTitle = ad.title ? localizeDefaultSettingText(language, ad.title) : '';
 
   const imgEl = (
     <img
       src={ad.imageUrl}
-      alt={ad.title || label || 'Advertisement'}
+      alt={localizedTitle || label || t('promo.adLabel')}
       loading="lazy"
       referrerPolicy="no-referrer"
       className="w-full h-auto object-contain block"
@@ -93,7 +105,7 @@ function SidebarAdBanner({ ad }: { ad: ArticleAdBanner }) {
           isInternal ? (
             <NavLink
               to={trimmedLink}
-              aria-label={ad.title || 'Advertisement'}
+              aria-label={localizedTitle || t('promo.adLabel')}
               className="block w-full rounded-xl overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-[#083D91]"
             >
               {imgEl}
@@ -103,7 +115,7 @@ function SidebarAdBanner({ ad }: { ad: ArticleAdBanner }) {
               href={normalizeExternalUrl(trimmedLink)}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={ad.title || 'Advertisement'}
+              aria-label={localizedTitle || t('promo.adLabel')}
               className="block w-full rounded-xl overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-[#083D91]"
             >
               {imgEl}
@@ -117,45 +129,18 @@ function SidebarAdBanner({ ad }: { ad: ArticleAdBanner }) {
   );
 }
 
-function RelatedJobLogo({ logoUrl, organization }: { logoUrl?: string; organization: string }) {
-  const [imgErr, setImgErr] = React.useState(false);
-
-  if (logoUrl && !imgErr) {
-    return (
-      <div className="w-11 h-11 rounded-xl border border-slate-200 bg-slate-50/70 p-1.5 flex items-center justify-center shrink-0 overflow-hidden">
-        <img
-          src={logoUrl}
-          alt={organization}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={() => setImgErr(true)}
-          className="w-full h-full object-contain"
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div className="w-11 h-11 rounded-xl border border-slate-200 bg-[#F0F6FF] text-[#0B57D0] flex items-center justify-center shrink-0">
-      <Building2 size={20} aria-hidden="true" />
-    </div>
-  );
-}
-
 export function OpportunityDetailPage() {
   const { slug } = useParams();
   const { settings } = useSettings();
+  const { language, t, formatDate, formatNumber } = useLanguage();
 
   const [opp, setOpp] = React.useState<Opportunity | null>(null);
   const [relatedSideItems, setRelatedSideItems] = React.useState<Opportunity[]>([]);
   const [relatedCardItems, setRelatedCardItems] = React.useState<Opportunity[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [logoError, setLogoError] = React.useState(false);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [zoomedImg, setZoomedImg] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    setLogoError(false);
-  }, [opp?.organizationLogo]);
+  const persistedOppIdsRef = React.useRef<Set<string>>(new Set());
 
   React.useEffect(() => {
     if (!zoomedImg) return;
@@ -168,10 +153,12 @@ export function OpportunityDetailPage() {
 
   const fetchOpp = React.useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const q = query(collection(db, 'opportunities'), where('status', '==', 'active'));
       const snap = await getDocs(q);
       const now = new Date();
+      persistedOppIdsRef.current = new Set(snap.docs.map((d) => d.id));
       const allActiveRecords = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Opportunity));
       const matched = allActiveRecords.find((o) => o.slug === slug) || null;
       const nonExpiredAll = allActiveRecords
@@ -182,7 +169,7 @@ export function OpportunityDetailPage() {
         setOpp(matched);
         const expiredNow = isOpportunityExpired(matched, now);
 
-        if (!expiredNow) {
+        if (!expiredNow && persistedOppIdsRef.current.has(matched.id)) {
           updateDoc(doc(db, 'opportunities', matched.id), {
             views: increment(1),
           }).catch((err) => console.warn('View increment skipped:', err));
@@ -212,7 +199,7 @@ export function OpportunityDetailPage() {
             let score = 0;
             if (item.subCategory && matched.subCategory && item.subCategory === matched.subCategory) score += 3;
             if (item.location && matched.location && item.location.toLowerCase() === matched.location.toLowerCase()) score += 2;
-            if (item.organization.toLowerCase() === matched.organization.toLowerCase()) score += 1;
+            if ((item.organization || '').toLowerCase() === (matched.organization || '').toLowerCase()) score += 1;
             return { item, score };
           })
           .sort((a, b) => b.score - a.score)
@@ -235,12 +222,13 @@ export function OpportunityDetailPage() {
         setRelatedSideItems(nonExpiredAll.slice(0, 5));
         setRelatedCardItems([]);
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error('Error loading opportunity:', e);
+      setLoadError(e?.message || t('errors.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, [slug]);
+  }, [slug, t]);
 
   React.useEffect(() => {
     fetchOpp();
@@ -249,8 +237,29 @@ export function OpportunityDetailPage() {
 
   React.useEffect(() => {
     const onUpdate = () => fetchOpp();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') fetchOpp();
+    };
     window.addEventListener(PUBLIC_DATA_UPDATED_EVENT, onUpdate);
-    return () => window.removeEventListener(PUBLIC_DATA_UPDATED_EVENT, onUpdate);
+    window.addEventListener('focus', onUpdate);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        bc = new BroadcastChannel('rw_public_data');
+        bc.onmessage = () => fetchOpp();
+      } catch {
+        // ignore if BroadcastChannel unavailable
+      }
+    }
+
+    return () => {
+      window.removeEventListener(PUBLIC_DATA_UPDATED_EVENT, onUpdate);
+      window.removeEventListener('focus', onUpdate);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (bc) bc.close();
+    };
   }, [fetchOpp]);
 
   const isClosed = React.useMemo(() => {
@@ -261,7 +270,7 @@ export function OpportunityDetailPage() {
   const applyUrlClean = normalizeExternalUrl(opp?.applyUrl);
   const applyEmailClean = (opp?.applyEmail || '').trim();
   const mailtoHref = applyEmailClean && opp
-    ? `mailto:${applyEmailClean}?subject=${encodeURIComponent(`Application: ${opp.title}`)}`
+    ? `mailto:${applyEmailClean}?subject=${encodeURIComponent(t('oppDetail.appSubject', { title: opp.title }))}`
     : '';
   const hasStickyApplyBar = Boolean(!loading && opp && !isClosed && (applyUrlClean || mailtoHref));
 
@@ -364,9 +373,11 @@ export function OpportunityDetailPage() {
 
   const trackApplyClick = () => {
     if (!opp) return;
-    updateDoc(doc(db, 'opportunities', opp.id), {
-      clicks: increment(1),
-    }).catch((err) => console.warn('Click increment skipped:', err));
+    if (persistedOppIdsRef.current.has(opp.id)) {
+      updateDoc(doc(db, 'opportunities', opp.id), {
+        clicks: increment(1),
+      }).catch((err) => console.warn('Click increment skipped:', err));
+    }
 
     addDoc(collection(db, 'analytics'), {
       type: 'click',
@@ -385,7 +396,7 @@ export function OpportunityDetailPage() {
 
   if (loading) {
     return (
-      <div className="bg-white min-h-screen">
+      <div className="bg-white min-h-screen" aria-busy="true" aria-label={t('oppDetail.loadingAria')}>
         <div className="max-w-[1220px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-5 pb-16">
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-7 animate-pulse">
             <div className="space-y-4">
@@ -419,21 +430,53 @@ export function OpportunityDetailPage() {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="bg-white min-h-[70vh] flex items-center justify-center px-4 py-16">
+        <div role="alert" className="max-w-lg w-full border border-red-200 rounded-2xl p-8 sm:p-10 text-center space-y-4">
+          <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto">
+            <AlertCircle size={24} />
+          </div>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#222c9c]">
+            {t('oppDetail.unableToLoad')}
+          </h1>
+          <p className="text-sm sm:text-base text-slate-600">{loadError}</p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={fetchOpp}
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 bg-[#0B57D0] hover:bg-[#083D91] text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-colors cursor-pointer"
+            >
+              <RefreshCw size={15} />
+              <span>{t('common.tryAgain')}</span>
+            </button>
+            <NavLink
+              to="/jobs"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-[#102B4E] px-5 py-2.5 rounded-xl text-sm font-bold transition-colors"
+            >
+              <span>{t('oppDetail.browseJobs')}</span>
+            </NavLink>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!opp) {
     return (
       <div className="bg-white min-h-[70vh] flex items-center justify-center px-4 py-16">
         <div className="max-w-lg w-full border border-slate-200 rounded-2xl p-8 sm:p-10 text-center">
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E] mb-3">
-            Job Listing Not Found
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#222c9c] mb-3">
+            {t('oppDetail.notFoundTitle')}
           </h1>
           <p className="text-sm sm:text-base text-slate-600 mb-6">
-            This opportunity may have been removed or moved to a different URL.
+            {t('oppDetail.notFoundDesc')}
           </p>
           <NavLink
             to="/jobs"
             className="min-h-[44px] inline-flex items-center justify-center gap-2 bg-[#0B57D0] hover:bg-[#083D91] text-white px-6 py-2.5 rounded-xl text-sm font-bold transition-colors"
           >
-            <span>Browse All Jobs</span>
+            <span>{t('oppDetail.browseAllJobs')}</span>
             <ArrowRight size={16} />
           </NavLink>
         </div>
@@ -442,10 +485,15 @@ export function OpportunityDetailPage() {
   }
 
   const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
-  const basePath = `/${opp.category === 'Others' ? 'opportunities' : opp.category.toLowerCase()}`;
-  const categoryLabel = opp.category === 'Others' ? 'Opportunities' : opp.category;
-  const pubDateFormatted = safeFormatDate(opp.publishedAt || opp.createdAt, 'MMM d, yyyy');
-  const deadlineFormatted = safeDate(opp.deadline) ? safeFormatDate(opp.deadline, 'MMM d, yyyy') : '';
+  const safeCategory = (opp.category || 'Others').trim();
+  const basePath = `/${safeCategory === 'Others' ? 'opportunities' : safeCategory.toLowerCase()}`;
+  const categoryLabel =
+    safeCategory === 'Others'
+      ? t('nav.opportunities')
+      : translateCategory(language, safeCategory);
+  const pubDateRaw = opp.publishedAt || opp.createdAt;
+  const pubDateFormatted = safeDate(pubDateRaw) ? formatDate(pubDateRaw, 'medium', '') : '';
+  const deadlineFormatted = safeDate(opp.deadline) ? formatDate(opp.deadline, 'medium', '') : '';
 
   const requirementsHtml = hasRichContent(opp.requirements) ? opp.requirements : '';
   const qualificationsHtml =
@@ -461,33 +509,46 @@ export function OpportunityDetailPage() {
 
   const overviewHeading =
     opp.category === 'Jobs'
-      ? 'Job Description'
+      ? t('oppDetail.jobDesc')
       : opp.category === 'Scholarships'
-        ? 'Program Description'
+        ? t('oppDetail.programDesc')
         : opp.category === 'Tenders'
-          ? 'Tender Scope & Description'
-          : 'Description';
+          ? t('oppDetail.tenderDesc')
+          : t('oppDetail.desc');
 
   const structuredHighlights = [
-    { icon: CheckCircle2, label: 'Experience Required', value: opp.experienceRequired },
-    { icon: GraduationCap, label: 'Education Level', value: opp.educationRequired },
+    {
+      icon: CheckCircle2,
+      label: t('oppDetail.expRequired'),
+      value: opp.experienceRequired
+        ? translateExperience(language, opp.experienceRequired) || opp.experienceRequired
+        : '',
+    },
+    { icon: GraduationCap, label: t('oppDetail.eduLevel'), value: opp.educationRequired },
     {
       icon: DollarSign,
-      label: opp.category === 'Scholarships' ? 'Award / Coverage' : 'Salary Information',
+      label:
+        opp.category === 'Scholarships'
+          ? t('oppDetail.awardCoverage')
+          : t('oppDetail.salaryInfo'),
       value: opp.salary,
     },
     ...(opp.category === 'Scholarships' && opp.country
-      ? [{ icon: MapPin, label: 'Study Country', value: opp.country }]
+      ? [{ icon: MapPin, label: t('oppDetail.studyCountry'), value: opp.country }]
       : []),
     ...(opp.category === 'Scholarships' && opp.institution
-      ? [{ icon: Building2, label: 'Host Institution', value: opp.institution }]
+      ? [{ icon: Building2, label: t('oppDetail.hostInstitution'), value: opp.institution }]
       : []),
   ].filter((item) => Boolean(item.value && String(item.value).trim()));
 
   const relatedSectionTitle =
-    opp.category === 'Jobs' ? 'Related Jobs' : `Related ${categoryLabel}`;
+    opp.category === 'Jobs'
+      ? t('oppDetail.relatedJobs')
+      : t('oppDetail.relatedCategory', { category: categoryLabel });
   const viewMoreLabel =
-    opp.category === 'Jobs' ? 'View More Jobs' : `View More ${categoryLabel}`;
+    opp.category === 'Jobs'
+      ? t('oppDetail.viewMoreJobs')
+      : t('oppDetail.viewMoreCategory', { category: categoryLabel });
 
   const primaryApplyHref = applyUrlClean || mailtoHref;
   const primaryApplyIsExternal = Boolean(applyUrlClean);
@@ -498,7 +559,7 @@ export function OpportunityDetailPage() {
       <div className="max-w-[1220px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6">
         {/* Breadcrumb Strip */}
         <nav
-          aria-label="Breadcrumb"
+          aria-label={t('nav.breadcrumb')}
           className="bg-[#F0F6FF] border border-[#DCE8FA] rounded-xl px-3.5 py-2.5 mb-4 sm:mb-5 flex items-center gap-1.5 text-xs sm:text-[13px] font-medium overflow-x-auto whitespace-nowrap scrollbar-hide"
         >
           <NavLink
@@ -506,12 +567,23 @@ export function OpportunityDetailPage() {
             className="inline-flex items-center gap-1.5 text-[#0B57D0] hover:underline shrink-0"
           >
             <Home size={14} aria-hidden="true" />
-            <span>Home</span>
+            <span>{t('nav.home')}</span>
           </NavLink>
           <ChevronRight size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
           <NavLink to={basePath} className="text-[#0B57D0] hover:underline shrink-0">
             {categoryLabel}
           </NavLink>
+          {opp.subCategory?.trim() && (
+            <>
+              <ChevronRight size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+              <NavLink
+                to={`${basePath}/category/${generateSlug(opp.subCategory)}`}
+                className="text-[#0B57D0] hover:underline shrink-0"
+              >
+                {translateSubCategory(language, opp.subCategory.trim()) || opp.subCategory.trim()}
+              </NavLink>
+            </>
+          )}
           <ChevronRight size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
           <span className="text-[#102B4E] font-medium truncate">{opp.title}</span>
         </nav>
@@ -527,43 +599,36 @@ export function OpportunityDetailPage() {
                   {opp.type?.trim() && (
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B57D0] text-white text-xs font-semibold leading-none">
                       <Briefcase size={13} aria-hidden="true" />
-                      <span>{opp.type.trim()}</span>
+                      <span>{translateJobType(language, opp.type.trim()) || opp.type.trim()}</span>
                     </span>
                   )}
                   {isClosed && (
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-bold leading-none">
                       <AlertCircle size={13} aria-hidden="true" />
-                      <span>Application Closed</span>
+                      <span>{t('oppDetail.appClosed')}</span>
                     </span>
                   )}
                 </div>
 
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 tabular-nums">
                   <Eye size={14} className="text-slate-400" aria-hidden="true" />
-                  <span>{(opp.views || 0).toLocaleString()} views</span>
+                  <span>{t('oppDetail.views', { count: formatNumber(opp.views || 0) })}</span>
                 </span>
               </div>
 
               {/* Job Title (Largest text element in this section) */}
-              <h1 className="mt-3 text-[23px] sm:text-[28px] lg:text-[33px] font-bold text-[#102B4E] leading-[1.2] tracking-tight break-words">
+              <h1 className="mt-3 text-[23px] sm:text-[28px] lg:text-[33px] font-bold text-[#222c9c] leading-[1.2] tracking-tight break-words">
                 {opp.title}
               </h1>
 
               {/* Company Logo + Employer Info */}
               <div className="mt-4 flex items-center gap-3.5 sm:gap-4 pb-4 border-b border-slate-200/80">
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl border border-slate-200 bg-slate-50/70 p-2 flex items-center justify-center shrink-0 overflow-hidden">
-                  {opp.organizationLogo && !logoError ? (
-                    <img
-                      src={opp.organizationLogo}
-                      alt={opp.organization}
-                      referrerPolicy="no-referrer"
-                      onError={() => setLogoError(true)}
-                      className="w-full h-full object-contain"
-                    />
-                  ) : (
-                    <Building2 size={28} className="text-[#0B57D0]" aria-hidden="true" />
-                  )}
-                </div>
+                <CompanyLogo
+                  src={opp.organizationLogo}
+                  organization={opp.organization}
+                  category={opp.category}
+                  size="xl"
+                />
 
                 <div className="min-w-0 flex-1 space-y-1">
                   <NavLink
@@ -583,7 +648,9 @@ export function OpportunityDetailPage() {
                     {opp.tenderRef?.trim() && (
                       <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
                         <Hash size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
-                        <span>Ref: {opp.tenderRef.trim()}</span>
+                        <span>
+                          {t('card.ref')}: {opp.tenderRef.trim()}
+                        </span>
                       </span>
                     )}
                   </div>
@@ -597,7 +664,7 @@ export function OpportunityDetailPage() {
                     <span className="inline-flex items-center gap-1.5">
                       <Calendar size={15} className="text-[#102B4E] shrink-0" aria-hidden="true" />
                       <span>
-                        Posted:{' '}
+                        {t('oppDetail.posted')}{' '}
                         <time dateTime={opp.publishedAt || opp.createdAt} className="font-medium text-[#102B4E]">
                           {pubDateFormatted}
                         </time>
@@ -617,7 +684,7 @@ export function OpportunityDetailPage() {
                         aria-hidden="true"
                       />
                       <span>
-                        Deadline:{' '}
+                        {t('oppDetail.deadline')}{' '}
                         <span className={cn('font-medium', isClosed ? 'text-red-600 font-semibold' : 'text-[#102B4E]')}>
                           {deadlineFormatted}
                         </span>
@@ -635,9 +702,9 @@ export function OpportunityDetailPage() {
                 >
                   <AlertCircle size={19} className="text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
                   <div className="text-sm leading-relaxed">
-                    <p className="font-bold">Application Closed</p>
+                    <p className="font-bold">{t('oppDetail.appClosed')}</p>
                     <p className="text-red-800/90 mt-0.5">
-                      The application deadline ({deadlineFormatted}) has passed. This opportunity is no longer accepting applications.
+                      {t('oppDetail.appClosedDesc', { date: deadlineFormatted })}
                     </p>
                   </div>
                 </div>
@@ -650,7 +717,7 @@ export function OpportunityDetailPage() {
                     type="button"
                     onClick={() => setZoomedImg(opp.coverImageUrl!)}
                     className="w-full block rounded-xl overflow-hidden border border-slate-200/90 bg-slate-50 relative group cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B57D0]"
-                    aria-label="Expand featured job image"
+                    aria-label={t('oppDetail.expandImage')}
                   >
                     <img
                       src={opp.coverImageUrl}
@@ -675,7 +742,7 @@ export function OpportunityDetailPage() {
               {/* Experience / Education / Salary Key Info Grid (Only renders provided employer fields) */}
               {structuredHighlights.length > 0 && (
                 <section
-                  aria-label="Key job details"
+                  aria-label={t('oppDetail.keyDetailsAria')}
                   className="mt-5 rounded-xl bg-slate-50/80 border border-slate-200/80 p-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3"
                 >
                   {structuredHighlights.map((item) => {
@@ -697,7 +764,7 @@ export function OpportunityDetailPage() {
               <div className="mt-6 space-y-6">
                 {hasRichContent(opp.description) && (
                   <section aria-label={overviewHeading}>
-                    <h2 className="text-[18px] sm:text-[20px] font-bold text-[#102B4E] mb-2.5">
+                    <h2 className="text-[18px] sm:text-[20px] font-bold text-[#222c9c] mb-2.5">
                       {overviewHeading}
                     </h2>
                     <div
@@ -708,9 +775,9 @@ export function OpportunityDetailPage() {
                 )}
 
                 {hasRichContent(opp.responsibilities) && (
-                  <section aria-label="Key Responsibilities">
-                    <h2 className="text-[17px] sm:text-[19px] font-bold text-[#102B4E] mb-2.5">
-                      Key Responsibilities
+                  <section aria-label={t('oppDetail.responsibilities')}>
+                    <h2 className="text-[17px] sm:text-[19px] font-bold text-[#222c9c] mb-2.5">
+                      {t('oppDetail.responsibilities')}
                     </h2>
                     <div
                       className="article-prose max-w-none overflow-x-hidden"
@@ -722,11 +789,11 @@ export function OpportunityDetailPage() {
                 )}
 
                 {(requirementsHtml || qualificationsHtml) && (
-                  <section aria-label="Requirements and Qualifications">
-                    <h2 className="text-[17px] sm:text-[19px] font-bold text-[#102B4E] mb-2.5">
+                  <section aria-label={t('oppDetail.requirementsAndQual')}>
+                    <h2 className="text-[17px] sm:text-[19px] font-bold text-[#222c9c] mb-2.5">
                       {qualificationsHtml && !requirementsHtml
-                        ? 'Qualifications'
-                        : 'Requirements & Qualifications'}
+                        ? t('oppDetail.qualifications')
+                        : t('oppDetail.requirementsAndQual')}
                     </h2>
                     {requirementsHtml && (
                       <div
@@ -747,10 +814,10 @@ export function OpportunityDetailPage() {
                 )}
 
                 {hasRichContent(opp.skills) && (
-                  <section aria-label="Required Skills">
-                    <h2 className="text-[17px] sm:text-[19px] font-bold text-[#102B4E] mb-2.5 flex items-center gap-2">
+                  <section aria-label={t('oppDetail.skills')}>
+                    <h2 className="text-[17px] sm:text-[19px] font-bold text-[#222c9c] mb-2.5 flex items-center gap-2">
                       <Award size={18} className="text-[#0B57D0] shrink-0" aria-hidden="true" />
-                      <span>Required Skills</span>
+                      <span>{t('oppDetail.skills')}</span>
                     </h2>
                     <div
                       className="article-prose max-w-none overflow-x-hidden"
@@ -760,10 +827,10 @@ export function OpportunityDetailPage() {
                 )}
 
                 {hasRichContent(opp.benefits) && (
-                  <section aria-label="Benefits">
-                    <h2 className="text-[17px] sm:text-[19px] font-bold text-[#102B4E] mb-2.5 flex items-center gap-2">
+                  <section aria-label={t('oppDetail.benefits')}>
+                    <h2 className="text-[17px] sm:text-[19px] font-bold text-[#222c9c] mb-2.5 flex items-center gap-2">
                       <HeartHandshake size={18} className="text-[#0B57D0] shrink-0" aria-hidden="true" />
-                      <span>Benefits</span>
+                      <span>{t('oppDetail.benefits')}</span>
                     </h2>
                     <div
                       className="article-prose max-w-none overflow-x-hidden"
@@ -773,10 +840,10 @@ export function OpportunityDetailPage() {
                 )}
 
                 {hasRichContent(opp.requiredDocuments) && (
-                  <section aria-label="Required Documents">
-                    <h2 className="text-[17px] sm:text-[19px] font-bold text-[#102B4E] mb-2.5 flex items-center gap-2">
+                  <section aria-label={t('oppDetail.requiredDocs')}>
+                    <h2 className="text-[17px] sm:text-[19px] font-bold text-[#222c9c] mb-2.5 flex items-center gap-2">
                       <ClipboardCheck size={18} className="text-[#0B57D0] shrink-0" aria-hidden="true" />
-                      <span>Required Documents</span>
+                      <span>{t('oppDetail.requiredDocs')}</span>
                     </h2>
                     <div
                       className="article-prose max-w-none overflow-x-hidden"
@@ -790,12 +857,12 @@ export function OpportunityDetailPage() {
                 {(instructionsHtml || opp.contactInfo) && (
                   <section
                     id="how-to-apply"
-                    aria-label="Application Instructions"
+                    aria-label={t('oppDetail.howToApply')}
                     className="pt-4 border-t border-slate-200/80 space-y-2.5"
                   >
-                    <h2 className="text-[17px] sm:text-[19px] font-bold text-[#102B4E] flex items-center gap-2">
+                    <h2 className="text-[17px] sm:text-[19px] font-bold text-[#222c9c] flex items-center gap-2">
                       <FileText size={18} className="text-[#0B57D0] shrink-0" aria-hidden="true" />
-                      <span>Application Instructions</span>
+                      <span>{t('oppDetail.howToApply')}</span>
                     </h2>
                     {instructionsHtml && (
                       <div
@@ -805,7 +872,7 @@ export function OpportunityDetailPage() {
                     )}
                     {opp.contactInfo && (
                       <p className="text-sm text-slate-700">
-                        <span className="font-bold text-[#102B4E]">Contact Information:</span>{' '}
+                        <span className="font-bold text-[#102B4E]">{t('oppDetail.contactInfo')}</span>{' '}
                         {opp.contactInfo}
                       </p>
                     )}
@@ -814,10 +881,10 @@ export function OpportunityDetailPage() {
 
                 {/* Optional Gallery Images */}
                 {opp.galleryImages && opp.galleryImages.length > 0 && (
-                  <section aria-label="Supporting Photos" className="pt-4 border-t border-slate-200/80 space-y-3">
-                    <h2 className="text-[16px] sm:text-[18px] font-bold text-[#102B4E] flex items-center gap-2">
+                  <section aria-label={t('oppDetail.supportingPhotos')} className="pt-4 border-t border-slate-200/80 space-y-3">
+                    <h2 className="text-[16px] sm:text-[18px] font-bold text-[#222c9c] flex items-center gap-2">
                       <ImageIcon size={17} className="text-[#0B57D0] shrink-0" aria-hidden="true" />
-                      <span>Supporting Photos</span>
+                      <span>{t('oppDetail.supportingPhotos')}</span>
                     </h2>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                       {opp.galleryImages.map((imgUrl, idx) => (
@@ -829,7 +896,7 @@ export function OpportunityDetailPage() {
                         >
                           <img
                             src={imgUrl}
-                            alt={`${opp.title} photo ${idx + 1}`}
+                            alt={`${opp.title} (${idx + 1})`}
                             loading="lazy"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -857,7 +924,7 @@ export function OpportunityDetailPage() {
                       ) : (
                         <Mail size={17} aria-hidden="true" />
                       )}
-                      <span>Apply Now</span>
+                      <span>{t('card.applyNow')}</span>
                     </a>
                   )}
 
@@ -868,7 +935,7 @@ export function OpportunityDetailPage() {
                       className="w-full min-h-[44px] bg-white hover:bg-slate-50 text-[#0B57D0] border border-[#0B57D0]/30 px-5 py-2.5 rounded-xl font-bold inline-flex items-center justify-center gap-2 text-sm transition-colors"
                     >
                       <Mail size={16} aria-hidden="true" />
-                      <span>Apply via Email ({applyEmailClean})</span>
+                      <span>{t('oppDetail.applyViaEmail', { email: applyEmailClean })}</span>
                     </a>
                   )}
 
@@ -884,35 +951,35 @@ export function OpportunityDetailPage() {
                       className="w-full min-h-[44px] bg-slate-100 hover:bg-slate-200 text-[#102B4E] px-5 py-2.5 rounded-xl font-bold inline-flex items-center justify-center gap-2 text-sm transition-colors"
                     >
                       <Download size={16} aria-hidden="true" />
-                      <span>Download Official Document</span>
+                      <span>{t('oppDetail.downloadOfficialDoc')}</span>
                     </a>
                   )}
                 </div>
               )}
 
-              {/* Share This Job Bar (Matches Reference Screenshot) */}
+              {/* Share This Job Bar */}
               <div
                 className="mt-5 bg-slate-50 border border-slate-200/80 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 no-print"
                 role="group"
-                aria-label="Share this job"
+                aria-label={t('oppDetail.shareJobAria')}
               >
-                <span className="text-sm font-bold text-[#102B4E]">Share this job:</span>
+                <span className="text-sm font-bold text-[#102B4E]">{t('oppDetail.shareJob')}</span>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <a
                     href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label="Share on Facebook"
+                    aria-label={t('news.shareOn', { platform: 'Facebook' })}
                     className="w-9 h-9 rounded-full bg-[#1877F2] hover:opacity-90 text-white flex items-center justify-center transition-opacity shrink-0"
                   >
                     <Facebook size={16} />
                   </a>
                   <a
-                    href={`https://twitter.com/intent/tweet?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(`${opp.title} at ${opp.organization}`)}`}
+                    href={`https://twitter.com/intent/tweet?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(`${opp.title} — ${opp.organization}`)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label="Share on X"
+                    aria-label={t('news.shareOn', { platform: 'X' })}
                     className="w-9 h-9 rounded-full bg-[#111827] hover:opacity-90 text-white flex items-center justify-center transition-opacity shrink-0"
                   >
                     <X size={15} />
@@ -921,7 +988,7 @@ export function OpportunityDetailPage() {
                     href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label="Share on LinkedIn"
+                    aria-label={t('news.shareOn', { platform: 'LinkedIn' })}
                     className="w-9 h-9 rounded-full bg-[#0077B5] hover:opacity-90 text-white flex items-center justify-center transition-opacity shrink-0"
                   >
                     <Linkedin size={16} />
@@ -930,16 +997,16 @@ export function OpportunityDetailPage() {
                     href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`${opp.title} — ${opp.organization} — ${shareUrl}`)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label="Share on WhatsApp"
+                    aria-label={t('news.shareOn', { platform: 'WhatsApp' })}
                     className="w-9 h-9 rounded-full bg-[#25D366] hover:opacity-90 text-white flex items-center justify-center transition-opacity shrink-0"
                   >
                     <WhatsApp size={16} />
                   </a>
                   <a
-                    href={`https://pinterest.com/pin/create/button/?url=${encodeURIComponent(shareUrl)}${pinterestMedia ? `&media=${encodeURIComponent(pinterestMedia)}` : ''}&description=${encodeURIComponent(`${opp.title} at ${opp.organization}`)}`}
+                    href={`https://pinterest.com/pin/create/button/?url=${encodeURIComponent(shareUrl)}${pinterestMedia ? `&media=${encodeURIComponent(pinterestMedia)}` : ''}&description=${encodeURIComponent(`${opp.title} — ${opp.organization}`)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label="Share on Pinterest"
+                    aria-label={t('news.shareOn', { platform: 'Pinterest' })}
                     className="w-9 h-9 rounded-full bg-[#CB2027] hover:opacity-90 text-white flex items-center justify-center transition-opacity shrink-0"
                   >
                     <Pinterest size={16} />
@@ -952,7 +1019,7 @@ export function OpportunityDetailPage() {
             {relatedCardItems.length > 0 && (
               <section aria-label={relatedSectionTitle} className="space-y-4 no-print">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-lg sm:text-xl font-bold text-[#102B4E]">
+                  <h2 className="text-lg sm:text-xl font-bold text-[#222c9c]">
                     {relatedSectionTitle}
                   </h2>
                   <NavLink
@@ -966,19 +1033,25 @@ export function OpportunityDetailPage() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   {relatedCardItems.map((item, idx) => {
-                    const itemDate = safeFormatDate(item.publishedAt || item.createdAt, 'MMM d, yyyy');
+                    const itemDateRaw = item.publishedAt || item.createdAt;
+                    const itemDate = safeDate(itemDateRaw) ? formatDate(itemDateRaw, 'medium', '') : '';
                     return (
                       <NavLink
                         key={item.id}
                         to={getOpportunityRoutePath(item)}
                         className={cn(
-                          'bg-white border border-slate-200/90 hover:border-[#0B57D0]/50 rounded-2xl p-4 gap-3.5 items-start transition-colors group shadow-[0_1px_2px_rgba(15,23,42,0.03)]',
+                          'bg-white border border-slate-200/90 hover:border-[#14B8A6]/60 rounded-2xl p-4 gap-3.5 items-start transition-colors group shadow-[0_1px_2px_rgba(15,23,42,0.03)]',
                           idx >= 4 ? 'hidden md:flex' : 'flex'
                         )}
                       >
-                        <RelatedJobLogo logoUrl={item.organizationLogo} organization={item.organization} />
+                        <CompanyLogo
+                          src={item.organizationLogo}
+                          organization={item.organization}
+                          category={item.category}
+                          size="sm"
+                        />
                         <div className="min-w-0 flex-1 space-y-1.5">
-                          <h3 className="text-[15px] font-bold text-[#102B4E] group-hover:text-[#0B57D0] leading-snug line-clamp-2 transition-colors">
+                          <h3 className="text-[15px] font-bold text-[#222c9c] group-hover:text-[#182075] leading-snug line-clamp-2 transition-colors">
                             {item.title}
                           </h3>
                           <p className="text-xs sm:text-[13px] font-semibold text-slate-700 truncate">
@@ -994,7 +1067,7 @@ export function OpportunityDetailPage() {
                             {item.type?.trim() && (
                               <span className="inline-flex items-center gap-1 shrink-0">
                                 <Briefcase size={12} className="text-[#0B57D0] shrink-0" aria-hidden="true" />
-                                <span>{item.type.trim()}</span>
+                                <span>{translateJobType(language, item.type.trim()) || item.type.trim()}</span>
                               </span>
                             )}
                             {itemDate && (
@@ -1016,7 +1089,7 @@ export function OpportunityDetailPage() {
           {/* RIGHT SIDEBAR (Desktop sidebar; Mobile/Tablet placed naturally below main job info & related jobs) */}
           {(activeSidebarAds.length > 0 || relatedSideItems.length > 0) && (
             <aside
-              aria-label="Advertisements and Related Jobs"
+              aria-label={t('oppDetail.adsRelatedAria')}
               className="w-full min-w-0 space-y-6 no-print"
             >
               {/* A. Vertical Advertisement Banners */}
@@ -1031,7 +1104,7 @@ export function OpportunityDetailPage() {
               {/* B. Quick Related Jobs Sidebar Card (Desktop only to avoid duplication on mobile) */}
               {relatedSideItems.length > 0 && (
                 <div className="hidden lg:block border border-slate-200/90 rounded-2xl bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
-                  <h2 className="text-[15px] font-bold text-[#102B4E] flex items-center gap-2 pb-3 border-b border-slate-200">
+                  <h2 className="text-[15px] font-bold text-[#222c9c] flex items-center gap-2 pb-3 border-b border-slate-200">
                     <Briefcase size={17} className="text-[#0B57D0] shrink-0" aria-hidden="true" />
                     <span>{relatedSectionTitle}</span>
                   </h2>
@@ -1043,13 +1116,14 @@ export function OpportunityDetailPage() {
                           to={getOpportunityRoutePath(item)}
                           className="py-3 flex items-start gap-2.5 group"
                         >
-                          <Briefcase
-                            size={15}
-                            className="text-[#0B57D0] shrink-0 mt-0.5"
-                            aria-hidden="true"
+                          <CompanyLogo
+                            src={item.organizationLogo}
+                            organization={item.organization}
+                            category={item.category}
+                            size="xs"
                           />
                           <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-[#102B4E] group-hover:text-[#0B57D0] group-hover:underline leading-snug break-words">
+                            <div className="text-[13px] font-bold text-[#222c9c] group-hover:text-[#182075] group-hover:underline leading-snug break-words">
                               {item.title}
                             </div>
                             <div className="text-[11px] text-slate-500 mt-0.5 truncate">
@@ -1091,7 +1165,7 @@ export function OpportunityDetailPage() {
             ) : (
               <Mail size={17} aria-hidden="true" />
             )}
-            <span>Apply Now</span>
+            <span>{t('card.applyNow')}</span>
           </a>
         </div>
       )}
@@ -1101,14 +1175,14 @@ export function OpportunityDetailPage() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Expanded job image"
+          aria-label={t('oppDetail.expandImage')}
           onClick={() => setZoomedImg(null)}
           className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4 cursor-zoom-out"
         >
           <button
             type="button"
             onClick={() => setZoomedImg(null)}
-            aria-label="Close image preview"
+            aria-label={t('oppDetail.closeImage')}
             className="absolute top-4 right-4 min-h-[44px] min-w-[44px] flex items-center justify-center bg-white/15 hover:bg-white/25 text-white rounded-full transition-colors cursor-pointer"
           >
             <CloseIcon size={22} />

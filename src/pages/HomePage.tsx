@@ -57,7 +57,15 @@ export function HomePage() {
     loadData();
 
     const handleInvalidate = () => loadData(true);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        loadData(true);
+      }
+    };
+
     window.addEventListener(PUBLIC_DATA_UPDATED_EVENT, handleInvalidate);
+    window.addEventListener('focus', handleInvalidate);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     let bc: BroadcastChannel | null = null;
     if (typeof window !== 'undefined'&& 'BroadcastChannel'in window) {
@@ -71,6 +79,8 @@ export function HomePage() {
 
     return () => {
       window.removeEventListener(PUBLIC_DATA_UPDATED_EVENT, handleInvalidate);
+      window.removeEventListener('focus', handleInvalidate);
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (bc) bc.close();
     };
   }, [loadData]);

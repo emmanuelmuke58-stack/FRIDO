@@ -4,7 +4,7 @@ import { CategoryItem, NewsItem, Opportunity } from '../types';
 import { safeDate } from './utils';
 
 export const PUBLIC_DATA_UPDATED_EVENT = 'rw-public-data-updated';
-const CACHE_TTL_MS = 30_000;
+const CACHE_TTL_MS = 0;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export interface PublicCounts {
@@ -80,8 +80,9 @@ export function calculateReadingTime(htmlOrText?: string): number {
 }
 
 export function getOpportunityRoutePath(opp: Pick<Opportunity, 'category'| 'slug'>): string {
-  const base = opp.category === 'Others'? 'opportunities': opp.category.toLowerCase();
-  return `/${base}/${opp.slug}`;
+  const cat = (opp.category || 'Others').trim();
+  const base = cat === 'Others'? 'opportunities': cat.toLowerCase();
+  return `/${base}/${opp.slug || ''}`;
 }
 
 export async function fetchPublicPortalData(forceRefresh = false): Promise<PublicPortalData> {
@@ -177,10 +178,19 @@ async function hashEmailToDocId(email: string): Promise<string> {
   return part.repeat(4).slice(0, 64);
 }
 
-export async function subscribeToNewsletter(rawEmail: string): Promise<{ status: 'subscribed'| 'reactivated'| 'already_subscribed'; message: string }> {
+import { getStoredLanguage, translate } from './i18n';
+
+export async function subscribeToNewsletter(
+  rawEmail: string
+): Promise<{
+  status: 'subscribed' | 'reactivated' | 'already_subscribed';
+  messageKey: string;
+  message: string;
+}> {
   const email = rawEmail.trim().toLowerCase();
+  const lang = getStoredLanguage();
   if (!EMAIL_REGEX.test(email)) {
-    throw new Error('Please enter a valid email address.');
+    throw new Error(translate(lang, 'newsletter.invalidEmail'));
   }
 
   const docId = await hashEmailToDocId(email);
@@ -192,7 +202,8 @@ export async function subscribeToNewsletter(rawEmail: string): Promise<{ status:
     if (data.status === 'active') {
       return {
         status: 'already_subscribed',
-        message: 'This email address is already subscribed to our newsletter.',
+        messageKey: 'newsletter.alreadySubscribed',
+        message: translate(lang, 'newsletter.alreadySubscribed'),
       };
     }
     await updateDoc(ref, {
@@ -201,7 +212,8 @@ export async function subscribeToNewsletter(rawEmail: string): Promise<{ status:
     });
     return {
       status: 'reactivated',
-      message: 'Welcome back! Your newsletter subscription has been reactivated.',
+      messageKey: 'newsletter.reactivated',
+      message: translate(lang, 'newsletter.reactivated'),
     };
   }
 
@@ -213,14 +225,18 @@ export async function subscribeToNewsletter(rawEmail: string): Promise<{ status:
 
   return {
     status: 'subscribed',
-    message: 'Thank you for subscribing! You will receive verified updates in your inbox.',
+    messageKey: 'newsletter.subscribed',
+    message: translate(lang, 'newsletter.subscribed'),
   };
 }
 
-export async function unsubscribeFromNewsletter(rawEmail: string): Promise<{ message: string }> {
+export async function unsubscribeFromNewsletter(
+  rawEmail: string
+): Promise<{ messageKey: string; message: string }> {
   const email = rawEmail.trim().toLowerCase();
+  const lang = getStoredLanguage();
   if (!EMAIL_REGEX.test(email)) {
-    throw new Error('Please enter a valid email address.');
+    throw new Error(translate(lang, 'newsletter.invalidEmail'));
   }
 
   const docId = await hashEmailToDocId(email);
@@ -229,7 +245,8 @@ export async function unsubscribeFromNewsletter(rawEmail: string): Promise<{ mes
 
   if (!existing.exists() || existing.data()?.status === 'unsubscribed') {
     return {
-      message: 'No active subscription was found for that email address.',
+      messageKey: 'newsletter.notFound',
+      message: translate(lang, 'newsletter.notFound'),
     };
   }
 
@@ -238,6 +255,7 @@ export async function unsubscribeFromNewsletter(rawEmail: string): Promise<{ mes
   });
 
   return {
-    message: 'You have been unsubscribed from Rwanda Opportunities alerts.',
+    messageKey: 'newsletter.unsubscribed',
+    message: translate(lang, 'newsletter.unsubscribed'),
   };
 }

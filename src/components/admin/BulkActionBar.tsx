@@ -2,6 +2,7 @@ import React from 'react';
 import { Trash2, CheckSquare, RotateCcw, CheckCircle2, AlertCircle, X, ArrowRight } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { cn } from '../../lib/utils';
+import { useLanguage } from '../../lib/LanguageContext';
 
 export interface FeedbackState {
   type: 'success'| 'error'| 'warning';
@@ -19,6 +20,7 @@ export function ActionFeedbackBanner({
   feedback: FeedbackState | null;
   onDismiss: () => void;
 }) {
+  const { t } = useLanguage();
   if (!feedback) return null;
 
   return (
@@ -62,7 +64,7 @@ export function ActionFeedbackBanner({
           )}
         </div>
       </div>
-      <button onClick={onDismiss} className="p-1 opacity-60 hover:opacity-100">
+      <button onClick={onDismiss} aria-label={t('admin.bulk.dismiss')} className="p-1 opacity-60 hover:opacity-100">
         <X size={16} />
       </button>
     </div>
@@ -92,11 +94,14 @@ export function BulkActionBar({
   onSelectAllFiltered,
   onClearSelection,
   onBulkDelete,
-  bulkDeleteLabel = 'Delete Selected',
+  bulkDeleteLabel,
   onBulkRestore,
   canDelete = true,
 }: BulkActionBarProps) {
+  const { t, formatNumber } = useLanguage();
   if (totalFilteredCount === 0) return null;
+
+  const resolvedDeleteLabel = bulkDeleteLabel || t('admin.bulk.deleteSelected');
 
   return (
     <div className="bg-white px-4 sm:px-5 py-3.5 rounded-2xl border border-slate-100 shadow-sm flex flex-wrap items-center justify-between gap-3 sm:gap-4">
@@ -106,25 +111,25 @@ export function BulkActionBar({
             type="checkbox" checked={pageCount > 0 && selectedCount >= pageCount}
             onChange={(e) => onSelectPage(e.target.checked)}
             className="w-4 h-4 rounded border-slate-300 text-[#083D91] focus:ring-[#083D91]"/>
-          Select Page ({pageCount})
+          {t('admin.bulk.selectPage', { count: formatNumber(pageCount) })}
         </label>
 
         {selectedCount > 0 && (
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-xs">
             <span className="px-2.5 py-1 bg-[#083D91]/10 text-[#083D91] font-bold rounded-lg flex items-center gap-1.5">
-              <CheckSquare size={14} /> {selectedCount} selected
+              <CheckSquare size={14} /> {t('admin.bulk.selected', { count: formatNumber(selectedCount) })}
             </span>
             {!allFilteredSelected && totalFilteredCount > selectedCount && (
               <button
                 type="button" onClick={onSelectAllFiltered}
                 className="font-bold text-teal-600 hover:underline py-1">
-                Select all {totalFilteredCount} matching records
+                {t('admin.bulk.selectAllMatching', { count: formatNumber(totalFilteredCount) })}
               </button>
             )}
             <button
               type="button" onClick={onClearSelection}
               className="text-slate-400 hover:text-slate-600 font-medium py-1">
-              Clear
+              {t('admin.bulk.clear')}
             </button>
           </div>
         )}
@@ -136,14 +141,14 @@ export function BulkActionBar({
             <button
               type="button" onClick={onBulkRestore}
               className="min-h-[40px] px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all">
-              <RotateCcw size={15} /> Restore ({selectedCount})
+              <RotateCcw size={15} /> {t('admin.bulk.restoreCount', { count: formatNumber(selectedCount) })}
             </button>
           )}
           {canDelete && (
             <button
               type="button" onClick={onBulkDelete}
               className="min-h-[40px] px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all">
-              <Trash2 size={15} /> {bulkDeleteLabel} ({selectedCount})
+              <Trash2 size={15} /> {resolvedDeleteLabel} ({formatNumber(selectedCount)})
             </button>
           )}
         </div>

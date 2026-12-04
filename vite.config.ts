@@ -64,12 +64,13 @@ export default defineConfig(() => {
           runtimeCaching: [
             {
               urlPattern: /^\/api\/media\/.*/i,
-              handler: 'StaleWhileRevalidate',
+              handler: 'NetworkFirst',
               options: {
                 cacheName: 'media-assets-cache',
+                networkTimeoutSeconds: 4,
                 expiration: {
                   maxEntries: 120,
-                  maxAgeSeconds: 60 * 60 * 24 * 14,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],

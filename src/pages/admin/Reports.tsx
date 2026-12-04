@@ -16,14 +16,17 @@ import { canDeleteOperationalRecord, canDeleteOperationalRecord as canDeleteRepo
 import { logActivity, permanentDeleteRecord, bulkPermanentDeleteRecords } from '../../lib/services';
 import { DeleteConfirmModal } from '../../components/admin/DeleteConfirmModal';
 import { BulkActionBar, ActionFeedbackBanner, FeedbackState } from '../../components/admin/BulkActionBar';
+import { useLanguage } from '../../lib/LanguageContext';
+import { translateCategory } from '../../lib/i18n';
 
 export function ReportsPage() {
   const { userProfile } = useAdminAuth();
+  const { t, language, formatDate, formatNumber } = useLanguage();
   const [dateRange, setDateRange] = React.useState('7d');
   const [customStart, setCustomStart] = React.useState(format(subDays(new Date(), 7), 'yyyy-MM-dd'));
   const [customEnd, setCustomEnd] = React.useState(format(new Date(), 'yyyy-MM-dd'));
   const [loading, setLoading] = React.useState(true);
-  const [reportData, setReportData] = React.useState<any[]>([]);
+  const [rawChartDays, setRawChartDays] = React.useState<{ dateIso: string; views: number }[]>([]);
   const [summary, setSummary] = React.useState({
     news: 0,
     jobs: 0,
@@ -91,18 +94,18 @@ export function ReportsPage() {
       const allContent = [...newsDocs, ...oppsDocs].sort((a: any, b: any) => (b.views || 0) - (a.views || 0)).slice(0, 6);
       setTopContent(allContent);
 
-      const chartData: any[] = [];
+      const chartDays: { dateIso: string; views: number }[] = [];
       const diffDays = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
       for (let i = diffDays; i >= 0; i--) {
         const d = subDays(endDate, i);
-        const dayLabel = format(d, 'MMM dd');
-        const dayViews = analytics.filter(a => safeFormatDate(a.timestamp, 'yyyy-MM-dd', '') === format(d, 'yyyy-MM-dd')).length;
-        chartData.push({ name: dayLabel, views: dayViews });
+        const dayIso = format(d, 'yyyy-MM-dd');
+        const dayViews = analytics.filter(a => safeFormatDate(a.timestamp, 'yyyy-MM-dd', '') === dayIso).length;
+        chartDays.push({ dateIso: d.toISOString(), views: dayViews });
       }
-      setReportData(chartData);
+      setRawChartDays(chartDays);
     } catch (e) {
       console.error(e);
-      setFeedback({ type: 'error', message: 'Failed to load analytics data.'});
+      setFeedback({ type: 'error', message: t('admin.reports.loadErr') });
     } finally {
       setLoading(false);
     }
@@ -112,10 +115,27 @@ export function ReportsPage() {
     fetchData();
   }, [dateRange, customStart, customEnd]);
 
+  const reportData = React.useMemo(
+    () => rawChartDays.map(d => ({ name: formatDate(d.dateIso, 'short'), views: d.views })),
+    [rawChartDays, formatDate]
+  );
+
+  const rangeLabel = (range: string) =>
+    range === '7d'
+      ? t('admin.reports.range7d')
+      : range === '30d'
+        ? t('admin.reports.range30d')
+        : range === '90d'
+          ? t('admin.reports.range90d')
+          : t('admin.reports.rangeCustom');
+
   const saveReportSnapshot = async (fmt: SavedReport['format'] = 'snapshot') => {
     const user = auth.currentUser;
     if (!user) return;
-    const title = reportTitle.trim() || `Traffic & Content Report (${dateRange.toUpperCase()}) - ${format(new Date(), 'MMM dd, yyyy')}`;
+    const title = reportTitle.trim() || t('admin.reports.defaultReportTitle', {
+      range: dateRange.toUpperCase(),
+      date: formatDate(new Date(), 'medium'),
+    });
     try {
       await addDoc(collection(db, 'savedReports'), {
         title,
@@ -130,37 +150,44 @@ export function ReportsPage() {
       });
       await logActivity('reports', 'create', `Saved report configuration: ${title}`);
       setReportTitle('');
-      setFeedback({ type: 'success', message: `Saved report "${title}".` });
+      setFeedback({ type: 'success', message: t('admin.reports.savedSuccessMsg', { title }) });
       fetchData();
     } catch (e: any) {
-      setFeedback({ type: 'error', message: e?.message || 'Failed to save report.'});
+      setFeedback({ type: 'error', message: extractErrorMessage(e, t('admin.reports.saveFail')) });
     }
   };
 
   const exportToExcel = () => {
-    const ws = XLSX.utils.json_to_sheet(reportData);
+    const rows = reportData.map(r => ({
+      [t('admin.reports.excelColDate')]: r.name,
+      [t('admin.reports.excelColViews')]: r.views,
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Traffic Report");
+    XLSX.utils.book_append_sheet(wb, ws, t('admin.reports.excelSheet'));
     XLSX.writeFile(wb, `Rwanda_Opportunities_Report_${format(new Date(), 'yyyyMMdd')}.xlsx`);
     saveReportSnapshot('xlsx');
   };
 
   const exportToPDF = () => {
     const docPdf = new jsPDF() as any;
-    docPdf.text("Rwanda Opportunities - Performance Report", 14, 15);
+    docPdf.text(t('admin.reports.pdfTitle'), 14, 15);
     docPdf.setFontSize(10);
-    docPdf.text(`Generated on: ${format(new Date(), 'PPP')}`, 14, 25);
-    docPdf.text(`Period: Last ${dateRange}`, 14, 30);
+    docPdf.text(t('admin.reports.pdfGenerated', { date: formatDate(new Date(), 'long') }), 14, 25);
+    const periodText = dateRange === 'custom'
+      ? `${formatDate(customStart, 'short')} – ${formatDate(customEnd, 'short')}`
+      : rangeLabel(dateRange);
+    docPdf.text(t('admin.reports.pdfPeriod', { range: periodText }), 14, 30);
 
     docPdf.autoTable({
       startY: 40,
-      head: [['Metric', 'Value']],
+      head: [[t('admin.reports.pdfColMetric'), t('admin.reports.pdfColValue')]],
       body: [
-        ['Total News', summary.news],
-        ['Total Jobs', summary.jobs],
-        ['Total Scholarships', summary.scholarships],
-        ['Total Tenders', summary.tenders],
-        ['Total Page Views', summary.views]
+        [t('admin.reports.publishedNews'), summary.news],
+        [t('admin.reports.activeJobs'), summary.jobs],
+        [t('admin.reports.totalScholarships'), summary.scholarships],
+        [t('admin.reports.activeTenders'), summary.tenders],
+        [t('admin.reports.totalPageViews'), summary.views]
       ],
       theme: 'grid',
       headStyles: { fillColor: [8, 61, 145] }
@@ -174,11 +201,11 @@ export function ReportsPage() {
     if (!deleteReportTarget) return;
     try {
       await permanentDeleteRecord('savedReports', deleteReportTarget.id, deleteReportTarget.title, 'reports', reason);
-      setFeedback({ type: 'success', message: `Deleted saved report "${deleteReportTarget.title}".` });
+      setFeedback({ type: 'success', message: t('admin.reports.deletedReportMsg', { title: deleteReportTarget.title }) });
       setDeleteReportTarget(null);
       await fetchData();
     } catch (e: any) {
-      const msg = extractErrorMessage(e, 'Failed to delete saved report.');
+      const msg = extractErrorMessage(e, t('admin.reports.deleteReportFail'));
       setFeedback({ type: 'error', message: msg });
       throw new Error(msg);
     }
@@ -194,11 +221,11 @@ export function ReportsPage() {
     );
     setFeedback({
       type: res.failed > 0 ? (res.succeeded > 0 ? 'warning': 'error') : 'success',
-      message: `Deleted ${res.succeeded} saved report(s).`,
+      message: t('admin.reports.bulkDeletedReports', { count: res.succeeded }),
       details: res.errors,
     });
     if (res.succeeded === 0 && res.failed > 0) {
-      throw new Error(res.errors[0] || 'Failed to delete selected reports.');
+      throw new Error(res.errors[0] || t('admin.reports.bulkDeleteFail'));
     }
     setSelectedReportIds(new Set());
     await fetchData();
@@ -226,10 +253,10 @@ export function ReportsPage() {
         reason,
       });
 
-      setFeedback({ type: 'success', message: `Purged ${deleted} historical analytics event(s).` });
+      setFeedback({ type: 'success', message: t('admin.reports.purgedAnalyticsMsg', { count: deleted }) });
       await fetchData();
     } catch (e: any) {
-      const msg = extractErrorMessage(e, 'Only Super Admins can purge historical analytics records.');
+      const msg = extractErrorMessage(e, t('admin.reports.purgePermFail'));
       setFeedback({ type: 'error', message: msg });
       throw new Error(msg);
     }
@@ -239,15 +266,15 @@ export function ReportsPage() {
     <div className="space-y-6 sm:space-y-8 animate-in slide-in-from-bottom-4 duration-700 pb-16">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">Reports & Analytics</h1>
-          <p className="text-sm text-slate-500 mt-1">Generate insights, manage saved report configurations/exports, and administer analytics retention.</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">{t('admin.reports.title')}</h1>
+          <p className="text-sm text-slate-500 mt-1">{t('admin.reports.subtitle')}</p>
         </div>
         <div className="flex flex-wrap gap-2.5 sm:gap-3">
           <button onClick={exportToPDF} className="min-h-[44px] flex-1 sm:flex-initial justify-center flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3 bg-white border border-slate-200 rounded-xl font-bold text-slate-700 hover:bg-slate-50 transition-all shadow-sm text-xs sm:text-sm">
-            <FileDown size={18} /> Export PDF
+            <FileDown size={18} /> {t('admin.reports.exportPdf')}
           </button>
           <button onClick={exportToExcel} className="min-h-[44px] flex-1 sm:flex-initial justify-center flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3 bg-teal-500 hover:bg-teal-600 rounded-xl font-bold text-white transition-all shadow-lg shadow-teal-500/20 text-xs sm:text-sm">
-            <Download size={18} /> Export Excel
+            <Download size={18} /> {t('admin.reports.exportExcel')}
           </button>
         </div>
       </div>
@@ -265,7 +292,7 @@ export function ReportsPage() {
                 "min-h-[40px] whitespace-nowrap px-3.5 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all shrink-0",
                 dateRange === range ? "bg-[#083D91] text-white": "text-slate-500 hover:bg-slate-50")}
             >
-              {range === '7d'? 'Last 7 Days': range === '30d'? 'Last 30 Days': range === '90d'? 'Last 3 Months': 'Custom Range'}
+              {rangeLabel(range)}
             </button>
           ))}
         </div>
@@ -273,9 +300,9 @@ export function ReportsPage() {
         {dateRange === 'custom'&& (
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full md:w-auto">
             <input type="date" className="flex-1 min-w-[125px] min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" value={customStart} onChange={e => setCustomStart(e.target.value)} />
-            <span className="text-slate-400 text-xs">to</span>
+            <span className="text-slate-400 text-xs">{t('admin.reports.to')}</span>
             <input type="date" className="flex-1 min-w-[125px] min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" value={customEnd} onChange={e => setCustomEnd(e.target.value)} />
-            <button onClick={fetchData} aria-label="Apply date range" className="min-h-[40px] min-w-[40px] flex items-center justify-center p-2.5 bg-[#083D91] text-white rounded-xl shrink-0">
+            <button onClick={fetchData} aria-label={t('admin.reports.applyRange')} className="min-h-[40px] min-w-[40px] flex items-center justify-center p-2.5 bg-[#083D91] text-white rounded-xl shrink-0">
               <Filter size={16} />
             </button>
           </div>
@@ -284,7 +311,7 @@ export function ReportsPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8">
         <div className="lg:col-span-2 bg-white p-5 sm:p-6 lg:p-8 rounded-2xl border border-slate-100 shadow-sm min-w-0">
-          <h3 className="font-bold text-base sm:text-lg mb-5 sm:mb-8">Traffic Intensity</h3>
+          <h3 className="font-bold text-base sm:text-lg mb-5 sm:mb-8">{t('admin.reports.trafficIntensity')}</h3>
           <div className="h-[260px] sm:h-[340px] lg:h-[400px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={reportData}>
@@ -292,21 +319,21 @@ export function ReportsPage() {
                 <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#94A3B8', fontSize: 11 }} dy={10} />
                 <YAxis axisLine={false} tickLine={false} tick={{ fill: '#94A3B8', fontSize: 11 }} allowDecimals={false} width={32} />
                 <Tooltip cursor={{ fill: '#F8FAFC'}} contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1)'}} />
-                <Bar dataKey="views" fill="#14B8A6" radius={[6, 6, 0, 0]} maxBarSize={40} />
+                <Bar dataKey="views" name={t('admin.reports.chartViewsLabel')} fill="#14B8A6" radius={[6, 6, 0, 0]} maxBarSize={40} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
         <div className="bg-white p-5 sm:p-6 lg:p-8 rounded-2xl border border-slate-100 shadow-sm min-w-0">
-          <h3 className="font-bold text-base sm:text-lg mb-5 sm:mb-8">Performance Summary</h3>
+          <h3 className="font-bold text-base sm:text-lg mb-5 sm:mb-8">{t('admin.reports.performanceSummary')}</h3>
           <div className="space-y-4 sm:space-y-6">
             {[
-              { label: 'Published News', value: summary.news, color: 'bg-blue-50 text-blue-600'},
-              { label: 'Active Jobs', value: summary.jobs, color: 'bg-teal-50 text-teal-600'},
-              { label: 'Total Scholarships', value: summary.scholarships, color: 'bg-indigo-50 text-indigo-600'},
-              { label: 'Active Tenders', value: summary.tenders, color: 'bg-amber-50 text-amber-600'},
-              { label: 'Total Page Views', value: summary.views, color: 'bg-purple-50 text-purple-600'}
+              { label: t('admin.reports.publishedNews'), value: summary.news, color: 'bg-blue-50 text-blue-600'},
+              { label: t('admin.reports.activeJobs'), value: summary.jobs, color: 'bg-teal-50 text-teal-600'},
+              { label: t('admin.reports.totalScholarships'), value: summary.scholarships, color: 'bg-indigo-50 text-indigo-600'},
+              { label: t('admin.reports.activeTenders'), value: summary.tenders, color: 'bg-amber-50 text-amber-600'},
+              { label: t('admin.reports.totalPageViews'), value: summary.views, color: 'bg-purple-50 text-purple-600'}
             ].map((item) => (
               <div key={item.label} className="flex items-center justify-between gap-2 pb-4 sm:pb-6 border-b border-slate-50 last:border-0 last:pb-0">
                 <div className="flex items-center gap-3 sm:gap-4 min-w-0">
@@ -315,12 +342,12 @@ export function ReportsPage() {
                   </div>
                   <span className="text-xs sm:text-sm font-medium text-slate-600 truncate">{item.label}</span>
                 </div>
-                <span className="text-base sm:text-lg font-bold text-[#102B4E] tabular-nums shrink-0">{item.value.toLocaleString()}</span>
+                <span className="text-base sm:text-lg font-bold text-[#102B4E] tabular-nums shrink-0">{formatNumber(item.value)}</span>
               </div>
             ))}
           </div>
           <button onClick={() => window.print()} className="min-h-[44px] w-full mt-6 sm:mt-8 py-3 border border-slate-200 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-50 transition-all flex items-center justify-center gap-2">
-            <Printer size={18} /> Print Full Report
+            <Printer size={18} /> {t('admin.reports.printFull')}
           </button>
         </div>
       </div>
@@ -329,18 +356,18 @@ export function ReportsPage() {
       <div className="bg-white p-5 sm:p-6 lg:p-8 rounded-2xl border border-slate-100 shadow-sm space-y-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h3 className="font-bold text-base sm:text-lg text-[#102B4E]">Saved Report Configurations & Exports</h3>
-            <p className="text-xs text-slate-500 mt-0.5">Save current filter configurations or clean up obsolete report exports.</p>
+            <h3 className="font-bold text-base sm:text-lg text-[#102B4E]">{t('admin.reports.savedConfigs')}</h3>
+            <p className="text-xs text-slate-500 mt-0.5">{t('admin.reports.savedConfigsSub')}</p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
             <input
-              type="text" placeholder="Report configuration title..." value={reportTitle}
+              type="text" placeholder={t('admin.reports.configPlaceholder')} value={reportTitle}
               onChange={e => setReportTitle(e.target.value)}
               className="min-w-0 flex-1 sm:w-64 min-h-[42px] px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none"/>
             <button
               onClick={() => saveReportSnapshot('snapshot')}
               className="min-h-[42px] px-4 py-2 bg-[#083D91] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shrink-0">
-              <BookmarkPlus size={16} /> Save Config
+              <BookmarkPlus size={16} /> {t('admin.reports.saveConfig')}
             </button>
           </div>
         </div>
@@ -376,7 +403,12 @@ export function ReportsPage() {
                 <div>
                   <p className="text-sm font-bold text-[#102B4E]">{rep.title}</p>
                   <p className="text-xs text-slate-400">
-                    Range: {rep.dateRange} • Format: {rep.format.toUpperCase()} • {rep.totalViews ?? 0} views • Saved {safeFormatDate(rep.createdAt, 'MMM dd, yyyy')}
+                    {t('admin.reports.savedMeta', {
+                      range: rangeLabel(rep.dateRange),
+                      format: rep.format.toUpperCase(),
+                      views: formatNumber(rep.totalViews ?? 0),
+                      date: formatDate(rep.createdAt, 'medium'),
+                    })}
                   </p>
                 </div>
               </div>
@@ -388,20 +420,20 @@ export function ReportsPage() {
                     if (rep.endDate) setCustomEnd(rep.endDate);
                   }}
                   className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold">
-                  Load
+                  {t('admin.reports.loadBtn')}
                 </button>
                 {canDeleteSavedReports && (
                   <button
                     onClick={() => setDeleteReportTarget(rep)}
                     className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-xs font-bold inline-flex items-center gap-1">
-                    <Trash2 size={14} /> Delete
+                    <Trash2 size={14} /> {t('common.delete')}
                   </button>
                 )}
               </div>
             </div>
           ))}
           {savedReports.length === 0 && (
-            <p className="py-6 text-center text-sm text-slate-400 italic">No saved report configurations yet. Export a PDF/Excel or save a configuration above.</p>
+            <p className="py-6 text-center text-sm text-slate-400 italic">{t('admin.reports.noSaved')}</p>
           )}
         </div>
       </div>
@@ -412,9 +444,9 @@ export function ReportsPage() {
           <div className="flex items-start gap-3">
             <div className="p-2.5 bg-red-50 text-red-600 rounded-xl shrink-0"><ShieldAlert size={20} /></div>
             <div>
-              <h3 className="font-bold text-base sm:text-lg text-[#102B4E]">Historical Analytics Data Retention</h3>
+              <h3 className="font-bold text-base sm:text-lg text-[#102B4E]">{t('admin.reports.retentionTitle')}</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Currently storing <strong>{totalAnalyticsCount.toLocaleString()}</strong> analytics event records. Permanent analytics deletion is strictly limited to Super Administrators.
+                {t('admin.reports.retentionDesc', { count: formatNumber(totalAnalyticsCount) })}
               </p>
             </div>
           </div>
@@ -425,26 +457,26 @@ export function ReportsPage() {
                 value={analyticsPurgeDays}
                 onChange={e => setAnalyticsPurgeDays(Number(e.target.value))}
                 className="min-h-[42px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold flex-1 sm:flex-initial">
-                <option value={30}>Older than 30 days</option>
-                <option value={90}>Older than 90 days</option>
-                <option value={180}>Older than 180 days</option>
-                <option value={0}>All Historical Analytics</option>
+                <option value={30}>{t('admin.reports.older30')}</option>
+                <option value={90}>{t('admin.reports.older90')}</option>
+                <option value={180}>{t('admin.reports.older180')}</option>
+                <option value={0}>{t('admin.reports.allHistory')}</option>
               </select>
               <button
                 onClick={() => setAnalyticsPurgeOpen(true)}
                 className="min-h-[42px] px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 w-full sm:w-auto">
-                <Trash2 size={15} /> Purge Analytics Data
+                <Trash2 size={15} /> {t('admin.reports.purgeAnalytics')}
               </button>
             </div>
           ) : (
-            <span className="px-3 py-1.5 bg-slate-100 text-slate-500 rounded-lg text-xs font-bold">Super Admin Authorization Required</span>
+            <span className="px-3 py-1.5 bg-slate-100 text-slate-500 rounded-lg text-xs font-bold">{t('admin.reports.superAdminOnly')}</span>
           )}
         </div>
       </div>
 
       {/* Top Performing Content */}
       <div className="bg-white p-5 sm:p-6 lg:p-8 rounded-2xl border border-slate-100 shadow-sm">
-        <h3 className="font-bold text-base sm:text-lg mb-5 sm:mb-8">Top Performing Content</h3>
+        <h3 className="font-bold text-base sm:text-lg mb-5 sm:mb-8">{t('admin.reports.topContent')}</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
           {topContent.map((item: any, idx) => (
             <div key={item.id} className="flex items-center gap-4 p-4 rounded-xl border border-slate-50 hover:bg-slate-50 transition-all">
@@ -454,13 +486,13 @@ export function ReportsPage() {
               <div className="min-w-0">
                 <p className="font-bold text-[#102B4E] text-sm truncate">{item.headline || item.title}</p>
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">
-                  {item.views || 0} Views • {item.category}
+                  {t('admin.reports.viewsLabel', { count: formatNumber(item.views || 0) })} • {translateCategory(language, item.category || 'News')}
                 </p>
               </div>
             </div>
           ))}
           {topContent.length === 0 && !loading && (
-            <div className="col-span-full py-12 text-center text-slate-400 italic">No activity recorded yet.</div>
+            <div className="col-span-full py-12 text-center text-slate-400 italic">{t('admin.reports.noActivity')}</div>
           )}
         </div>
       </div>
@@ -469,24 +501,29 @@ export function ReportsPage() {
         isOpen={Boolean(deleteReportTarget)}
         onClose={() => setDeleteReportTarget(null)}
         onConfirm={handleDeleteSavedReport}
-        title="Delete Saved Report?" itemName={deleteReportTarget?.title}
-        description="Permanently delete this saved report configuration / export record? Underlying analytics data remains intact." confirmLabel="Delete Report"isPermanent
+        title={t('admin.reports.modalDeleteTitle')} itemName={deleteReportTarget?.title}
+        description={t('admin.reports.modalDeleteDesc')} confirmLabel={t('admin.reports.modalDeleteBtn')} isPermanent
       />
 
       <DeleteConfirmModal
         isOpen={bulkDeleteReportsOpen}
         onClose={() => setBulkDeleteReportsOpen(false)}
         onConfirm={handleBulkDeleteReports}
-        title={`Delete ${selectedReportIds.size} Saved Reports?`}
-        description="Permanently delete the selected saved report entries." confirmLabel="Delete Reports"isPermanent
+        title={t('admin.reports.modalBulkTitle', { count: selectedReportIds.size })}
+        description={t('admin.reports.modalBulkDesc')} confirmLabel={t('admin.reports.modalBulkBtn')} isPermanent
       />
 
       <DeleteConfirmModal
         isOpen={analyticsPurgeOpen}
         onClose={() => setAnalyticsPurgeOpen(false)}
         onConfirm={handlePurgeAnalytics}
-        title="Purge Historical Analytics Data?" description={`Super Admin Retention Policy Action: This will permanently delete analytics events ${analyticsPurgeDays === 0 ? 'across ALL history': `older than ${analyticsPurgeDays} days`}. Please enter a retention policy justification.`}
-        confirmLabel="Confirm Retention Purge"isPermanent
+        title={t('admin.reports.modalPurgeTitle')}
+        description={t('admin.reports.modalPurgeDesc', {
+          scope: analyticsPurgeDays === 0
+            ? t('admin.reports.purgeAllSuffix')
+            : t('admin.reports.purgeOlderSuffix', { days: analyticsPurgeDays }),
+        })}
+        confirmLabel={t('admin.reports.modalPurgeBtn')} isPermanent
         requireTypeDelete
         reasonRequired
       />

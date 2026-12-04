@@ -1,5 +1,4 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowRight,
   ChevronLeft,
@@ -12,15 +11,16 @@ import {
   Calendar,
 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
-import { cn, safeFormatDate } from '@/src/lib/utils';
+import { cn } from '@/src/lib/utils';
 import { useSettings } from '@/src/lib/SettingsContext';
 import { useLanguage } from '@/src/lib/LanguageContext';
+import { localizeDefaultSettingText } from '@/src/lib/i18n';
 import { STATIC_ASSETS, resolveAssetUrl } from '@/src/lib/assets';
 import { PublicCounts } from '@/src/lib/publicData';
 
 export function Hero() {
   const { settings } = useSettings();
-  const { t } = useLanguage();
+  const { language, t, formatDate } = useLanguage();
 
   const publishedSlides = React.useMemo(() => {
     const active = (settings.heroSlides || [])
@@ -66,10 +66,10 @@ export function Hero() {
               {settings.websiteName}
             </span>
             <h1 className="text-[28px] sm:text-4xl md:text-5xl font-bold leading-tight mb-4">
-              {settings.seo.defaultTitle}
+              {localizeDefaultSettingText(language, settings.seo.defaultTitle, 'common.appName')}
             </h1>
             <p className="text-sm md:text-lg text-white/90 mb-8 max-w-xl leading-relaxed">
-              {settings.seo.defaultDescription}
+              {localizeDefaultSettingText(language, settings.seo.defaultDescription, 'footer.descriptionDefault')}
             </p>
             <div className="flex flex-wrap gap-3">
               <NavLink
@@ -91,59 +91,65 @@ export function Hero() {
 
   return (
     <section className="relative min-h-[420px] sm:min-h-[470px] md:h-[520px] lg:h-[560px] overflow-hidden bg-slate-900 flex">
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={activeSlide.id || current}
-          initial={{ opacity: 0, scale: 1.03 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.9, ease: 'easeOut'}}
-          className="absolute inset-0">
-          <img
-            src={resolveAssetUrl(activeSlide.image, STATIC_ASSETS.kigaliPanoramaHero)}
-            alt={activeSlide.title}
-            className="w-full h-full object-cover" referrerPolicy="no-referrer" onError={(e) => {
-              (e.currentTarget as HTMLImageElement).src = STATIC_ASSETS.kigaliPanoramaHero;
-            }}
-          />
-          <div className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-[#071D44]/90 via-[#071D44]/60 to-transparent"/>
-        </motion.div>
-      </AnimatePresence>
+      {publishedSlides.map((slide, idx) => {
+        const isActiveSlide = idx === current;
+        return (
+          <div
+            key={slide.id || idx}
+            aria-hidden={!isActiveSlide}
+            className={cn(
+              'absolute inset-0 transition-all duration-700 ease-out will-change-[opacity,transform]',
+              isActiveSlide
+                ? 'opacity-100 scale-100 z-0'
+                : 'opacity-0 scale-[1.03] pointer-events-none z-0'
+            )}
+          >
+            <img
+              src={resolveAssetUrl(slide.image, STATIC_ASSETS.kigaliPanoramaHero)}
+              alt={slide.title}
+              className="w-full h-full object-cover"
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).src = STATIC_ASSETS.kigaliPanoramaHero;
+              }}
+            />
+            <div className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-[#071D44]/90 via-[#071D44]/60 to-transparent" />
+          </div>
+        );
+      })}
 
       <div className="relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-6 flex flex-col justify-end md:justify-center pt-12 pb-16 sm:pb-16 md:py-0 text-white">
-        <motion.div
+        <div
           key={`slide-content-${activeSlide.id || current}`}
-          initial={{ y: 16, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ delay: 0.15, duration: 0.55, ease: 'easeOut'}}
-          className="max-w-2xl">
+          className="max-w-2xl animate-[heroFadeUp_0.5s_ease-out]"
+        >
           <div className="flex flex-wrap items-center gap-3 mb-3">
             {activeSlide.category && (
               <span className="inline-flex items-center bg-[#14B8A6] text-white text-[10px] uppercase tracking-[0.16em] font-bold px-3 py-1 rounded">
-                {activeSlide.category}
+                {localizeDefaultSettingText(language, activeSlide.category)}
               </span>
             )}
             {activeSlide.publishedAt && (
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white/80">
                 <Calendar size={12} className="text-[#14B8A6]"/>
-                {safeFormatDate(activeSlide.publishedAt, 'MMM dd, yyyy', '')}
+                {formatDate(activeSlide.publishedAt, 'medium', '')}
               </span>
             )}
           </div>
 
           <h1 className="text-[26px] sm:text-4xl md:text-5xl lg:text-[54px] font-bold leading-[1.12] mb-3.5 drop-shadow-lg">
-            {activeSlide.title}
+            {localizeDefaultSettingText(language, activeSlide.title)}
           </h1>
 
           <p className="text-sm sm:text-base md:text-lg text-white/90 mb-5 sm:mb-6 md:mb-8 max-w-xl leading-relaxed line-clamp-3">
-            {activeSlide.description}
+            {localizeDefaultSettingText(language, activeSlide.description)}
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             <NavLink
               to={activeSlide.link || '/opportunities'}
               className="min-h-[44px] bg-[#14B8A6] hover:bg-[#0D9488] text-white px-5 sm:px-6 py-3 rounded-xl font-bold inline-flex items-center gap-2 transition-all active:scale-95 shadow-lg shadow-teal-950/30 text-xs sm:text-sm">
-              <span>{activeSlide.buttonText || 'Explore'}</span>
+              <span>{localizeDefaultSettingText(language, activeSlide.buttonText, 'hero.explore')}</span>
               <ArrowRight size={17} />
             </NavLink>
 
@@ -151,12 +157,12 @@ export function Hero() {
               <NavLink
                 to={activeSlide.secondaryLink}
                 className="min-h-[44px] bg-white/10 hover:bg-white/20 backdrop-blur-sm border border-white/30 text-white px-5 sm:px-6 py-3 rounded-xl font-bold inline-flex items-center gap-2 transition-all active:scale-95 text-xs sm:text-sm">
-                <span>{activeSlide.secondaryButtonText}</span>
+                <span>{localizeDefaultSettingText(language, activeSlide.secondaryButtonText)}</span>
                 <ArrowRight size={17} />
               </NavLink>
             )}
           </div>
-        </motion.div>
+        </div>
       </div>
 
       {/* Left/Right Desktop Arrows */}
@@ -164,12 +170,12 @@ export function Hero() {
         <>
           <button
             type="button" onClick={prevSlide}
-            aria-label="Previous slide" className="hidden md:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/90 hover:bg-white text-[#083D91] items-center justify-center shadow-lg transition-all cursor-pointer">
+            aria-label={t('hero.prevSlide')} className="hidden md:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/90 hover:bg-white text-[#083D91] items-center justify-center shadow-lg transition-all cursor-pointer">
             <ChevronLeft size={20} />
           </button>
           <button
             type="button" onClick={nextSlide}
-            aria-label="Next slide" className="hidden md:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/90 hover:bg-white text-[#083D91] items-center justify-center shadow-lg transition-all cursor-pointer">
+            aria-label={t('hero.nextSlide')} className="hidden md:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/90 hover:bg-white text-[#083D91] items-center justify-center shadow-lg transition-all cursor-pointer">
             <ChevronRight size={20} />
           </button>
 
@@ -179,7 +185,7 @@ export function Hero() {
               <button
                 key={slide.id || idx}
                 type="button" onClick={() => setCurrent(idx)}
-                aria-label={`Go to slide ${idx + 1}`}
+                aria-label={t('hero.goToSlide', { index: idx + 1 })}
                 className={cn(
                   'h-2.5 rounded-full transition-all duration-300 cursor-pointer',
                   current === idx ? 'bg-[#14B8A6] w-7': 'bg-white/50 w-2.5 hover:bg-white/80')}
@@ -208,7 +214,7 @@ export function CategoryCards({ counts, loading }: CategoryCardsProps) {
       cta: t('cat.news.cta'),
       path: '/news',
       count: counts.news,
-      unit: counts.news === 1 ? 'Article': 'Articles',
+      unit: counts.news === 1 ? t('cat.news.unitSingular') : t('cat.news.unitPlural'),
     },
     {
       icon: Briefcase,
@@ -217,7 +223,7 @@ export function CategoryCards({ counts, loading }: CategoryCardsProps) {
       cta: t('cat.jobs.cta'),
       path: '/jobs',
       count: counts.jobs,
-      unit: counts.jobs === 1 ? 'Active Job': 'Active Jobs',
+      unit: counts.jobs === 1 ? t('cat.jobs.unitSingular') : t('cat.jobs.unitPlural'),
     },
     {
       icon: GraduationCap,
@@ -226,7 +232,7 @@ export function CategoryCards({ counts, loading }: CategoryCardsProps) {
       cta: t('cat.scholarships.cta'),
       path: '/scholarships',
       count: counts.scholarships,
-      unit: counts.scholarships === 1 ? 'Active Program': 'Active Programs',
+      unit: counts.scholarships === 1 ? t('cat.scholarships.unitSingular') : t('cat.scholarships.unitPlural'),
     },
     {
       icon: ClipboardList,
@@ -235,7 +241,7 @@ export function CategoryCards({ counts, loading }: CategoryCardsProps) {
       cta: t('cat.tenders.cta'),
       path: '/tenders',
       count: counts.tenders,
-      unit: counts.tenders === 1 ? 'Open Tender': 'Open Tenders',
+      unit: counts.tenders === 1 ? t('cat.tenders.unitSingular') : t('cat.tenders.unitPlural'),
     },
     {
       icon: Star,
@@ -244,7 +250,7 @@ export function CategoryCards({ counts, loading }: CategoryCardsProps) {
       cta: t('cat.others.cta'),
       path: '/opportunities',
       count: counts.others,
-      unit: counts.others === 1 ? 'Listing': 'Listings',
+      unit: counts.others === 1 ? t('cat.others.unitSingular') : t('cat.others.unitPlural'),
     },
   ];
 
@@ -260,7 +266,7 @@ export function CategoryCards({ counts, loading }: CategoryCardsProps) {
             <div className="w-12 h-12 md:w-14 md:h-14 bg-[#083D91] rounded-2xl flex items-center justify-center text-white mb-4 group-hover:scale-105 transition-transform shadow-md shadow-blue-900/15">
               <cat.icon size={24} />
             </div>
-            <h3 className="text-base md:text-lg font-bold text-[#102B4E] mb-1.5 tracking-tight uppercase">
+            <h3 className="text-base md:text-lg font-bold text-[#222c9c] group-hover:text-[#182075] transition-colors mb-1.5 tracking-tight uppercase">
               {cat.name}
             </h3>
             <p className="text-xs text-slate-500 mb-3 leading-relaxed line-clamp-2">

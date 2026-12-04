@@ -10,12 +10,15 @@ import { useAdminAuth } from './AdminLayout';
 import { canDeleteOperationalRecord } from '../../lib/permissions';
 import { DeleteConfirmModal } from '../../components/admin/DeleteConfirmModal';
 import { BulkActionBar, ActionFeedbackBanner, FeedbackState } from '../../components/admin/BulkActionBar';
+import { useLanguage } from '../../lib/LanguageContext';
+import { translateStatus } from '../../lib/i18n';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PAGE_SIZE = 20;
 
 export function NewsletterManagement() {
   const { userProfile } = useAdminAuth();
+  const { t, language, formatDate, formatNumber } = useLanguage();
   const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -38,7 +41,7 @@ export function NewsletterManagement() {
       setSubscribers(snap.docs.map(d => ({ id: d.id, ...d.data() } as Subscriber)));
     } catch (e) {
       console.error(e);
-      setFeedback({ type: 'error', message: 'Failed to load subscribers.'});
+      setFeedback({ type: 'error', message: t('admin.newsletter.loadErr') });
     } finally {
       setLoading(false);
     }
@@ -49,10 +52,14 @@ export function NewsletterManagement() {
   }, []);
 
   const exportList = () => {
-    const data = subscribers.map(s => ({ Email: s.email, Date: safeFormatDate(s.subscribedAt, 'PPP'), Status: s.status }));
+    const data = subscribers.map(s => ({
+      [t('admin.newsletter.exportColEmail')]: s.email,
+      [t('admin.newsletter.exportColDate')]: formatDate(s.subscribedAt, 'long'),
+      [t('admin.newsletter.exportColStatus')]: translateStatus(language, s.status),
+    }));
     const ws = XLSX.utils.json_to_sheet(data);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Subscribers");
+    XLSX.utils.book_append_sheet(wb, ws, t('admin.newsletter.exportSheet'));
     XLSX.writeFile(wb, "Newsletter_Subscribers.xlsx");
     logActivity('newsletter', 'export', 'Exported newsletter subscribers list');
   };
@@ -63,7 +70,7 @@ export function NewsletterManagement() {
       await updateDoc(doc(db, 'subscribers', sub.id), { status: newStatus });
       fetchSubscribers();
     } catch (e) {
-      setFeedback({ type: 'error', message: 'Failed to update subscriber status.'});
+      setFeedback({ type: 'error', message: t('admin.newsletter.statusUpdateFail') });
     }
   };
 
@@ -86,11 +93,11 @@ export function NewsletterManagement() {
     if (!deleteTarget) return;
     try {
       await permanentDeleteRecord('subscribers', deleteTarget.id, deleteTarget.email, 'newsletter', reason);
-      setFeedback({ type: 'success', message: `Removed subscriber "${deleteTarget.email}".` });
+      setFeedback({ type: 'success', message: t('admin.newsletter.removedMsg', { email: deleteTarget.email }) });
       setDeleteTarget(null);
       await fetchSubscribers();
     } catch (e: any) {
-      const msg = extractErrorMessage(e, 'Failed to delete subscriber.');
+      const msg = extractErrorMessage(e, t('admin.newsletter.deleteFail'));
       setFeedback({ type: 'error', message: msg });
       throw new Error(msg);
     }
@@ -106,11 +113,11 @@ export function NewsletterManagement() {
     );
     setFeedback({
       type: res.failed > 0 ? (res.succeeded > 0 ? 'warning': 'error') : 'success',
-      message: `Deleted ${res.succeeded} subscriber(s).${res.failed > 0 ? ` ${res.failed} failed.` : ''}`,
+      message: `${t('admin.newsletter.bulkDeletedMsg', { count: formatNumber(res.succeeded) })}${res.failed > 0 ? ` ${t('admin.newsletter.bulkFailedCount', { count: formatNumber(res.failed) })}` : ''}`,
       details: res.errors,
     });
     if (res.succeeded === 0 && res.failed > 0) {
-      throw new Error(res.errors[0] || 'Failed to delete selected subscribers.');
+      throw new Error(res.errors[0] || t('admin.newsletter.bulkDeleteFail'));
     }
     setSelectedIds(new Set());
     await fetchSubscribers();
@@ -126,44 +133,47 @@ export function NewsletterManagement() {
     );
     setFeedback({
       type: res.failed > 0 ? (res.succeeded > 0 ? 'warning': 'error') : 'success',
-      message: `Cleaned up ${res.succeeded} ${cleanupMode} subscriber record(s).`,
+      message: t('admin.newsletter.cleanedUpMsg', {
+        count: formatNumber(res.succeeded),
+        mode: cleanupMode === 'unsubscribed' ? t('admin.newsletter.modeUnsubscribed') : t('admin.newsletter.modeInvalid'),
+      }),
       details: res.errors,
     });
     if (res.succeeded === 0 && res.failed > 0) {
-      throw new Error(res.errors[0] || 'Failed to clean up subscribers.');
+      throw new Error(res.errors[0] || t('admin.newsletter.cleanupFail'));
     }
     setCleanupMode(null);
     await fetchSubscribers();
   };
 
-  if (loading) return <div className="p-20 text-center animate-pulse">Loading subscribers...</div>;
+  if (loading) return <div className="p-20 text-center animate-pulse">{t('admin.newsletter.loading')}</div>;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">Newsletter Management</h1>
-          <p className="text-sm sm:text-base text-slate-500 mt-1">Manage subscribers, remove unsubscribed or invalid records, and export mailing lists.</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#102B4E]">{t('admin.newsletter.title')}</h1>
+          <p className="text-sm sm:text-base text-slate-500 mt-1">{t('admin.newsletter.subtitle')}</p>
         </div>
         <div className="flex flex-wrap gap-2.5 sm:gap-3">
           {allowDelete && unsubscribedList.length > 0 && (
             <button
               onClick={() => setCleanupMode('unsubscribed')}
               className="min-h-[44px] px-4 py-2.5 bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all">
-              <Trash2 size={15} /> Purge Unsubscribed ({unsubscribedList.length})
+              <Trash2 size={15} /> {t('admin.newsletter.purgeUnsub', { count: formatNumber(unsubscribedList.length) })}
             </button>
           )}
           {allowDelete && invalidList.length > 0 && (
             <button
               onClick={() => setCleanupMode('invalid')}
               className="min-h-[44px] px-4 py-2.5 bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all">
-              <Trash2 size={15} /> Clean Invalid ({invalidList.length})
+              <Trash2 size={15} /> {t('admin.newsletter.cleanInvalid', { count: formatNumber(invalidList.length) })}
             </button>
           )}
           <button
             onClick={exportList}
             className="w-full sm:w-auto min-h-[44px] bg-[#083D91] hover:bg-[#07366D] text-white px-6 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-lg transition-all">
-            <Download size={18} /> Export List
+            <Download size={18} /> {t('admin.newsletter.exportList')}
           </button>
         </div>
       </div>
@@ -174,16 +184,16 @@ export function NewsletterManagement() {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
           <input
-            type="text" placeholder="Search by email..." className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:outline-none focus:border-teal-500 transition-all" value={searchTerm}
+            type="text" placeholder={t('admin.newsletter.searchPlaceholder')} className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:outline-none focus:border-teal-500 transition-all" value={searchTerm}
             onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); setSelectedIds(new Set()); }}
           />
         </div>
         <div className="flex flex-wrap gap-2">
           {([
-            { id: 'all', label: `All (${subscribers.length})` },
-            { id: 'active', label: 'Active'},
-            { id: 'unsubscribed', label: `Unsubscribed (${unsubscribedList.length})` },
-            { id: 'invalid', label: `Invalid (${invalidList.length})` },
+            { id: 'all', label: t('admin.newsletter.filterAll', { count: formatNumber(subscribers.length) }) },
+            { id: 'active', label: t('admin.newsletter.filterActive') },
+            { id: 'unsubscribed', label: t('admin.newsletter.filterUnsub', { count: formatNumber(unsubscribedList.length) }) },
+            { id: 'invalid', label: t('admin.newsletter.filterInvalid', { count: formatNumber(invalidList.length) }) },
           ] as const).map(f => (
             <button
               key={f.id}
@@ -234,16 +244,16 @@ export function NewsletterManagement() {
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-slate-900 break-all">{sub.email}</p>
                   {!EMAIL_REGEX.test(sub.email) && (
-                    <span className="text-[10px] font-bold text-red-500 block mt-0.5">Invalid email syntax</span>
+                    <span className="text-[10px] font-bold text-red-500 block mt-0.5">{t('admin.newsletter.invalidSyntax')}</span>
                   )}
-                  <p className="text-xs text-slate-400 mt-1">Subscribed {safeFormatDate(sub.subscribedAt, 'MMM dd, yyyy')}</p>
+                  <p className="text-xs text-slate-400 mt-1">{t('admin.newsletter.subscribedOn', { date: formatDate(sub.subscribedAt, 'medium') })}</p>
                 </div>
               </div>
               <span className={cn(
                 "px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider flex-shrink-0",
                 sub.status === 'active' ? "bg-emerald-50 text-emerald-600" : "bg-slate-100 text-slate-400"
               )}>
-                {sub.status}
+                {translateStatus(language, sub.status)}
               </span>
             </div>
 
@@ -256,21 +266,21 @@ export function NewsletterManagement() {
                 )}
               >
                 {sub.status === 'active' ? <XCircle size={15} /> : <CheckCircle2 size={15} />}
-                {sub.status === 'active' ? 'Unsubscribe' : 'Activate'}
+                {sub.status === 'active' ? t('admin.newsletter.unsubscribeBtn') : t('admin.newsletter.activateBtn')}
               </button>
               {allowDelete && (
                 <button
                   onClick={() => setDeleteTarget(sub)}
                   className="min-h-[40px] px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all"
                 >
-                  <Trash2 size={14} /> Delete
+                  <Trash2 size={14} /> {t('common.delete')}
                 </button>
               )}
             </div>
           </div>
         ))}
         {filteredSubscribers.length === 0 && (
-          <div className="bg-white p-12 rounded-2xl border border-slate-100 text-center text-slate-400 italic">No subscribers found.</div>
+          <div className="bg-white p-12 rounded-2xl border border-slate-100 text-center text-slate-400 italic">{t('admin.newsletter.empty')}</div>
         )}
       </div>
 
@@ -280,10 +290,10 @@ export function NewsletterManagement() {
           <thead>
             <tr className="bg-slate-50 border-b border-slate-100">
               <th className="w-10 px-5 py-4"></th>
-              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Email Address</th>
-              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Subscribed On</th>
-              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Status</th>
-              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest text-right">Actions</th>
+              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.newsletter.colEmail')}</th>
+              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.newsletter.colSubscribed')}</th>
+              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{t('admin.newsletter.colStatus')}</th>
+              <th className="px-5 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest text-right">{t('common.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-50">
@@ -303,17 +313,17 @@ export function NewsletterManagement() {
                 <td className="px-5 py-4">
                   <p className="text-sm font-bold text-slate-900 break-all">{sub.email}</p>
                   {!EMAIL_REGEX.test(sub.email) && (
-                    <span className="text-[10px] font-bold text-red-500">Invalid email syntax</span>
+                    <span className="text-[10px] font-bold text-red-500">{t('admin.newsletter.invalidSyntax')}</span>
                   )}
                 </td>
                 <td className="px-5 py-4 text-sm text-slate-500">
-                  {safeFormatDate(sub.subscribedAt, 'MMM dd, yyyy')}
+                  {formatDate(sub.subscribedAt, 'medium')}
                 </td>
                 <td className="px-5 py-4">
                   <span className={cn(
                     "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider",
                     sub.status === 'active'? "bg-emerald-50 text-emerald-600": "bg-slate-100 text-slate-400")}>
-                    {sub.status}
+                    {translateStatus(language, sub.status)}
                   </span>
                 </td>
                 <td className="px-5 py-4 text-right">
@@ -323,7 +333,7 @@ export function NewsletterManagement() {
                       className={cn(
                         "p-2 rounded-lg transition-all",
                         sub.status === 'active'? "text-amber-500 hover:bg-amber-50": "text-emerald-500 hover:bg-emerald-50")}
-                      title={sub.status === 'active'? 'Unsubscribe': 'Activate'}
+                      title={sub.status === 'active'? t('admin.newsletter.unsubscribeBtn') : t('admin.newsletter.activateBtn')}
                     >
                       {sub.status === 'active'? <XCircle size={18} /> : <CheckCircle2 size={18} />}
                     </button>
@@ -331,7 +341,7 @@ export function NewsletterManagement() {
                       <button
                         onClick={() => setDeleteTarget(sub)}
                         className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-all">
-                        <Trash2 size={14} /> Delete
+                        <Trash2 size={14} /> {t('common.delete')}
                       </button>
                     )}
                   </div>
@@ -341,7 +351,7 @@ export function NewsletterManagement() {
           </tbody>
         </table>
         {filteredSubscribers.length === 0 && (
-          <div className="p-20 text-center text-slate-400 italic">No subscribers found.</div>
+          <div className="p-20 text-center text-slate-400 italic">{t('admin.newsletter.empty')}</div>
         )}
       </div>
 
@@ -355,7 +365,7 @@ export function NewsletterManagement() {
                 "min-w-[40px] min-h-[40px] px-2 rounded-xl text-xs font-bold transition-all",
                 p === safePage ? "bg-[#083D91] text-white": "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50")}
             >
-              {p}
+              {formatNumber(p)}
             </button>
           ))}
         </div>
@@ -365,16 +375,20 @@ export function NewsletterManagement() {
         isOpen={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleConfirmSingleDelete}
-        title="Delete Subscriber?" itemName={deleteTarget?.email}
-        description="Permanently remove this subscriber from the mailing list?" confirmLabel="Delete Subscriber"isPermanent
+        title={t('admin.newsletter.modalSingleTitle')}
+        itemName={deleteTarget?.email}
+        description={t('admin.newsletter.modalSingleDesc')}
+        confirmLabel={t('admin.newsletter.modalSingleBtn')}
+        isPermanent
       />
 
       <DeleteConfirmModal
         isOpen={bulkDeleteOpen}
         onClose={() => setBulkDeleteOpen(false)}
         onConfirm={handleBulkDeleteConfirm}
-        title={`Delete ${selectedIds.size} Selected Subscribers?`}
-        description="Selected subscribers will be permanently removed from the mailing list." confirmLabel={`Delete ${selectedIds.size} Subscribers`}
+        title={t('admin.newsletter.modalBulkTitle', { count: formatNumber(selectedIds.size) })}
+        description={t('admin.newsletter.modalBulkDesc')}
+        confirmLabel={t('admin.newsletter.modalBulkBtn', { count: formatNumber(selectedIds.size) })}
         isPermanent
         requireTypeDelete={selectedIds.size > 10}
       />
@@ -383,8 +397,14 @@ export function NewsletterManagement() {
         isOpen={Boolean(cleanupMode)}
         onClose={() => setCleanupMode(null)}
         onConfirm={handleCleanupConfirm}
-        title={cleanupMode === 'unsubscribed'? `Purge ${unsubscribedList.length} Unsubscribed Records?` : `Clean ${invalidList.length} Invalid Email Records?`}
-        description="This will permanently delete all matching records from the subscriber list." confirmLabel="Confirm Purge"isPermanent
+        title={
+          cleanupMode === 'unsubscribed'
+            ? t('admin.newsletter.modalPurgeUnsubTitle', { count: formatNumber(unsubscribedList.length) })
+            : t('admin.newsletter.modalCleanInvalidTitle', { count: formatNumber(invalidList.length) })
+        }
+        description={t('admin.newsletter.modalCleanupDesc')}
+        confirmLabel={t('admin.newsletter.modalCleanupBtn')}
+        isPermanent
         requireTypeDelete
       />
     </div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { collection, getDocs, orderBy, query, addDoc } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { db, auth } from '../../lib/firebase';
 import {
   X, Search, Image as ImageIcon, Plus, Check, Upload, Camera,
   Link2, FileText, File, Film
@@ -14,6 +14,7 @@ import {
   validateUploadFile,
   formatFileSize,
 } from '../../lib/mediaUpload';
+import { useLanguage } from '../../lib/LanguageContext';
 
 interface MediaItem {
   id: string;
@@ -38,6 +39,7 @@ export function MediaPickerModal({
   onSelect,
   filterType = 'image',
 }: MediaPickerModalProps) {
+  const { t, formatNumber } = useLanguage();
   const [media, setMedia] = useState<MediaItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -97,7 +99,7 @@ export function MediaPickerModal({
       onSelect(res.url);
       onClose();
     } catch (e: any) {
-      setErrorMsg(e?.message || 'Upload failed.');
+      setErrorMsg(e?.message || t('admin.upload.uploadFail'));
     } finally {
       setUploading(false);
     }
@@ -105,25 +107,34 @@ export function MediaPickerModal({
 
   const handleQuickAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim() || !newUrl.trim()) return;
+    const cleanName = newName.trim().slice(0, 200);
+    const cleanUrl = newUrl.trim();
+    if (!cleanName || !cleanUrl) return;
+    if (cleanUrl.length > 2000) {
+      setErrorMsg(t('admin.picker.urlTooLong'));
+      return;
+    }
     setAdding(true);
     setErrorMsg(null);
     try {
+      const user = auth.currentUser;
       await addDoc(collection(db, 'media'), {
-        name: newName.trim(),
-        url: newUrl.trim(),
+        name: cleanName,
+        url: cleanUrl,
         mediaType: filterType === 'all' ? 'document' : 'image',
+        ...(user?.uid ? { uploadedBy: user.uid.slice(0, 128) } : {}),
+        ...(user ? { uploadedByName: (user.displayName || user.email || t('admin.layout.defaultAdmin')).slice(0, 150) } : {}),
         createdAt: new Date().toISOString()
       });
-      await logActivity('settings', 'create', `Added media: ${newName.trim()}`);
-      onSelect(newUrl.trim());
+      await logActivity('settings', 'create', `Added media: ${cleanName}`);
+      onSelect(cleanUrl);
       setNewName('');
       setNewUrl('');
       setShowUrlForm(false);
       onClose();
     } catch (err) {
       console.error(err);
-      setErrorMsg('Failed to add media item. Verify you have admin permissions.');
+      setErrorMsg(t('admin.picker.addPermErr'));
     } finally {
       setAdding(false);
     }
@@ -135,13 +146,20 @@ export function MediaPickerModal({
     const matchesSearch =
       m.name.toLowerCase().includes(search.toLowerCase()) ||
       m.url.toLowerCase().includes(search.toLowerCase());
-    const t = m.mediaType || 'image';
+    const tType = m.mediaType || 'image';
     const matchesType =
       activeType === 'all' ||
-      t === activeType ||
-      (activeType === 'document' && (t === 'document' || t === 'pdf'));
+      tType === activeType ||
+      (activeType === 'document' && (tType === 'document' || tType === 'pdf'));
     return matchesSearch && matchesType;
   });
+
+  const typeLabelMap: Record<'all' | 'image' | 'pdf' | 'document', string> = {
+    all: t('admin.picker.typeAll'),
+    image: t('admin.picker.typeImage'),
+    pdf: t('admin.picker.typePdf'),
+    document: t('admin.picker.typeDocument'),
+  };
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
@@ -152,11 +170,11 @@ export function MediaPickerModal({
               <ImageIcon size={20} />
             </div>
             <div className="min-w-0">
-              <h3 className="text-base sm:text-lg font-bold text-[#102B4E]">Upload & Media Library</h3>
-              <p className="text-xs text-slate-400">Upload directly from your device/camera or select a saved asset.</p>
+              <h3 className="text-base sm:text-lg font-bold text-[#102B4E]">{t('admin.picker.modalTitle')}</h3>
+              <p className="text-xs text-slate-400">{t('admin.picker.modalSub')}</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="min-w-[40px] min-h-[40px] p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 flex items-center justify-center flex-shrink-0">
+          <button type="button" aria-label={t('common.close')} onClick={onClose} className="min-w-[40px] min-h-[40px] p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 flex items-center justify-center flex-shrink-0">
             <X size={20} />
           </button>
         </div>
@@ -215,12 +233,10 @@ export function MediaPickerModal({
               </div>
               <div className="min-w-0">
                 <p className="text-xs sm:text-sm font-bold text-[#102B4E]">
-                  {dragging ? 'Drop file to upload & insert' : 'Upload directly from device or drag & drop'}
+                  {dragging ? t('admin.picker.dropUpload') : t('admin.picker.uploadPrompt')}
                 </p>
                 <p className="text-[11px] text-slate-400">
-                  {filterType === 'image'
-                    ? 'JPG, PNG, WEBP, GIF, HEIC/HEIF up to 15 MB'
-                    : 'JPG, PNG, WEBP, PDF, DOC, DOCX up to 15 MB'}
+                  {filterType === 'image' ? t('admin.picker.imgHint') : t('admin.picker.docHint')}
                 </p>
               </div>
             </div>
@@ -231,7 +247,7 @@ export function MediaPickerModal({
                 onClick={() => fileInputRef.current?.click()}
                 className="min-h-[40px] px-4 py-2 rounded-xl bg-[#083D91] hover:bg-[#07366D] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
-                <Upload size={14} /> Upload File
+                <Upload size={14} /> {t('admin.picker.uploadFileBtn')}
               </button>
               <button
                 type="button"
@@ -239,7 +255,7 @@ export function MediaPickerModal({
                 onClick={() => cameraInputRef.current?.click()}
                 className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#102B4E] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
-                <Camera size={14} /> Camera
+                <Camera size={14} /> {t('admin.upload.camera')}
               </button>
               <button
                 type="button"
@@ -254,8 +270,8 @@ export function MediaPickerModal({
           {uploading && (
             <div className="space-y-1">
               <div className="flex justify-between text-[11px] font-bold text-[#083D91]">
-                <span>Uploading and optimizing...</span>
-                <span>{uploadPct}%</span>
+                <span>{t('admin.picker.uploadingOpt')}</span>
+                <span>{formatNumber(uploadPct)}%</span>
               </div>
               <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
                 <div className="h-full bg-teal-500 transition-all duration-150" style={{ width: `${uploadPct}%` }} />
@@ -266,17 +282,17 @@ export function MediaPickerModal({
           {showUrlForm && (
             <form onSubmit={handleQuickAdd} className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
               <input
-                type="text" placeholder="Asset label" className="md:col-span-4 min-h-[42px] px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500" value={newName}
+                type="text" placeholder={t('admin.picker.assetLabelPh')} className="md:col-span-4 min-h-[42px] px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500" value={newName}
                 onChange={e => setNewName(e.target.value)}
               />
               <input
-                type="url" placeholder="Paste asset URL (https://...)" className="md:col-span-6 min-h-[42px] px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm font-mono focus:outline-none focus:border-teal-500" value={newUrl}
+                type="url" placeholder={t('admin.picker.assetUrlPh')} className="md:col-span-6 min-h-[42px] px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-sm font-mono focus:outline-none focus:border-teal-500" value={newUrl}
                 onChange={e => setNewUrl(e.target.value)}
               />
               <button
                 type="submit" disabled={adding || !newName.trim() || !newUrl.trim()}
                 className="md:col-span-2 min-h-[42px] bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 disabled:opacity-50">
-                <Plus size={15} /> Save & Use
+                <Plus size={15} /> {t('admin.picker.saveUse')}
               </button>
             </form>
           )}
@@ -287,24 +303,24 @@ export function MediaPickerModal({
             <div className="relative flex-1">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
               <input
-                type="text" placeholder="Search saved media..." className="w-full min-h-[42px] pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500" value={search}
+                type="text" placeholder={t('admin.picker.searchSaved')} className="w-full min-h-[42px] pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-teal-500" value={search}
                 onChange={e => setSearch(e.target.value)}
               />
             </div>
             <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide">
-              {(['all', 'image', 'pdf', 'document'] as const).map((t) => (
+              {(['all', 'image', 'pdf', 'document'] as const).map((tabKey) => (
                 <button
-                  key={t}
+                  key={tabKey}
                   type="button"
-                  onClick={() => setActiveType(t)}
+                  onClick={() => setActiveType(tabKey)}
                   className={cn(
-                    'min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold capitalize whitespace-nowrap transition-colors',
-                    activeType === t
+                    'min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors',
+                    activeType === tabKey
                       ? 'bg-[#083D91] text-white'
                       : 'bg-white border border-slate-200 text-slate-600 hover:border-teal-500'
                   )}
                 >
-                  {t}
+                  {typeLabelMap[tabKey]}
                 </button>
               ))}
             </div>
@@ -313,15 +329,15 @@ export function MediaPickerModal({
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-5">
           {loading ? (
-            <div className="py-12 sm:py-16 text-center text-slate-400">Loading media library...</div>
+            <div className="py-12 sm:py-16 text-center text-slate-400">{t('admin.picker.loadingLib')}</div>
           ) : filtered.length === 0 ? (
             <div className="py-12 sm:py-16 text-center text-slate-400 italic">
-              No matching media items yet. Upload a file above to get started.
+              {t('admin.picker.noMatching')}
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
               {filtered.map(item => {
-                const t = item.mediaType || 'image';
+                const itemType = item.mediaType || 'image';
                 return (
                   <button
                     key={item.id}
@@ -332,17 +348,17 @@ export function MediaPickerModal({
                     }}
                     className="group text-left bg-white rounded-2xl border border-slate-200 overflow-hidden hover:border-teal-500 hover:shadow-lg transition-all flex flex-col">
                     <div className="aspect-video bg-slate-100 relative overflow-hidden flex items-center justify-center">
-                      {t === 'pdf' ? (
+                      {itemType === 'pdf' ? (
                         <div className="flex flex-col items-center gap-1 text-[#083D91]">
                           <FileText size={28} />
                           <span className="text-[10px] font-bold uppercase">PDF</span>
                         </div>
-                      ) : t === 'document' ? (
+                      ) : itemType === 'document' ? (
                         <div className="flex flex-col items-center gap-1 text-slate-600">
                           <File size={28} />
                           <span className="text-[10px] font-bold uppercase">DOC</span>
                         </div>
-                      ) : t === 'video' ? (
+                      ) : itemType === 'video' ? (
                         <div className="flex flex-col items-center gap-1 text-teal-600">
                           <Film size={28} />
                           <span className="text-[10px] font-bold uppercase">VIDEO</span>
@@ -357,7 +373,7 @@ export function MediaPickerModal({
                       )}
                       <div className="absolute inset-0 bg-teal-600/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                         <span className="bg-teal-600 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 shadow">
-                          <Check size={14} /> Select
+                          <Check size={14} /> {t('admin.picker.selectShort')}
                         </span>
                       </div>
                     </div>

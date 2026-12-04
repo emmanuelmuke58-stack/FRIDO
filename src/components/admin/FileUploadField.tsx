@@ -23,6 +23,7 @@ import {
   formatFileSize,
 } from '../../lib/mediaUpload';
 import { MediaPickerModal } from './MediaPickerModal';
+import { useLanguage } from '../../lib/LanguageContext';
 
 export interface FileUploadFieldProps {
   value?: string;
@@ -45,6 +46,7 @@ export function FileUploadField({
   registerMedia = true,
   className,
 }: FileUploadFieldProps) {
+  const { t, formatNumber } = useLanguage();
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const cameraInputRef = React.useRef<HTMLInputElement | null>(null);
   const sessionUploadedUrlRef = React.useRef<string | null>(null);
@@ -91,12 +93,12 @@ export function FileUploadField({
       onChange(res.url, res);
       setStatusMsg({
         type: 'success',
-        text: `Uploaded ${res.name} (${formatFileSize(res.size)})`,
+        text: t('admin.upload.uploadedSuccess', { name: res.name, size: formatFileSize(res.size) }),
       });
     } catch (e: any) {
       setStatusMsg({
         type: 'error',
-        text: e?.message || 'File upload failed.',
+        text: e?.message || t('admin.upload.docUploadFail'),
       });
     } finally {
       setUploading(false);
@@ -126,7 +128,7 @@ export function FileUploadField({
 
   const displayName =
     uploadedName ||
-    (value ? decodeURIComponent(value.split('/').pop()?.split('?')[0] || 'Attached Document') : '');
+    (value ? decodeURIComponent(value.split('/').pop()?.split('?')[0] || t('admin.upload.attachedDoc')) : '');
 
   const downloadHref =
     value && value.includes('/api/media/')
@@ -147,7 +149,7 @@ export function FileUploadField({
               disabled={uploading}
               className="text-[11px] font-bold text-red-500 hover:text-red-700 inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
             >
-              <Trash2 size={12} /> Remove
+              <Trash2 size={12} /> {t('admin.upload.remove')}
             </button>
           )}
         </div>
@@ -211,7 +213,7 @@ export function FileUploadField({
                   href={value}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="Open file"
+                  title={t('admin.upload.openFile')}
                   className="min-w-[34px] min-h-[34px] rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 flex items-center justify-center"
                 >
                   <ExternalLink size={14} />
@@ -220,7 +222,7 @@ export function FileUploadField({
                   href={downloadHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="Download file"
+                  title={t('admin.upload.downloadFile')}
                   className="min-w-[34px] min-h-[34px] rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 flex items-center justify-center"
                 >
                   <Download size={14} />
@@ -235,7 +237,7 @@ export function FileUploadField({
                 onClick={() => fileInputRef.current?.click()}
                 className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#083D91] hover:bg-[#07366D] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
-                <RefreshCw size={13} /> Replace File
+                <RefreshCw size={13} /> {t('admin.upload.docReplaceBtn')}
               </button>
               <button
                 type="button"
@@ -243,7 +245,7 @@ export function FileUploadField({
                 onClick={() => cameraInputRef.current?.click()}
                 className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-teal-500 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
-                <Camera size={13} /> Scan Photo
+                <Camera size={13} /> {t('admin.upload.scanPhoto')}
               </button>
               {allowLibraryPicker && (
                 <button
@@ -252,7 +254,7 @@ export function FileUploadField({
                   onClick={() => setPickerOpen(true)}
                   className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-[#083D91] text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                 >
-                  <FolderOpen size={13} /> Library
+                  <FolderOpen size={13} /> {t('admin.upload.mediaLibrary')}
                 </button>
               )}
             </div>
@@ -264,9 +266,9 @@ export function FileUploadField({
             </div>
             <div className="space-y-0.5 px-2">
               <p className="text-xs font-bold text-[#102B4E]">
-                {dragging ? 'Drop document here' : 'Upload PDF, DOC, DOCX or scanned form'}
+                {dragging ? t('admin.upload.dropDocHere') : t('admin.upload.uploadDocPrompt')}
               </p>
-              <p className="text-[11px] text-slate-400">Up to 15 MB per document</p>
+              <p className="text-[11px] text-slate-400">{t('admin.upload.docMaxSize')}</p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
@@ -275,7 +277,7 @@ export function FileUploadField({
                 onClick={() => fileInputRef.current?.click()}
                 className="min-h-[40px] px-4 py-2 rounded-xl bg-[#083D91] hover:bg-[#07366D] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
-                <Upload size={14} /> Choose Document
+                <Upload size={14} /> {t('admin.upload.chooseDoc')}
               </button>
               <button
                 type="button"
@@ -283,7 +285,7 @@ export function FileUploadField({
                 onClick={() => cameraInputRef.current?.click()}
                 className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-teal-500 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
-                <Camera size={14} /> Camera Scan
+                <Camera size={14} /> {t('admin.upload.cameraScan')}
               </button>
               {allowLibraryPicker && (
                 <button
@@ -292,7 +294,7 @@ export function FileUploadField({
                   onClick={() => setPickerOpen(true)}
                   className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#083D91] text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                 >
-                  <FolderOpen size={14} /> Library
+                  <FolderOpen size={14} /> {t('admin.upload.mediaLibrary')}
                 </button>
               )}
             </div>
@@ -302,8 +304,8 @@ export function FileUploadField({
         {uploading && (
           <div className="mt-3 space-y-1.5">
             <div className="flex items-center justify-between text-[11px] font-bold text-[#083D91]">
-              <span>Uploading document...</span>
-              <span className="tabular-nums">{progress}%</span>
+              <span>{t('admin.upload.uploadingDoc')}</span>
+              <span className="tabular-nums">{formatNumber(progress)}%</span>
             </div>
             <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
               <div
@@ -340,7 +342,8 @@ export function FileUploadField({
             onClick={() => setShowUrlInput((v) => !v)}
             className="text-[11px] font-semibold text-slate-400 hover:text-[#083D91] inline-flex items-center gap-1 cursor-pointer"
           >
-            <Link2 size={12} /> {showUrlInput ? 'Hide URL input' : 'Or enter document URL manually'}
+            <Link2 size={12} />{' '}
+            {showUrlInput ? t('admin.upload.hideUrlInput') : t('admin.upload.enterDocUrlManually')}
           </button>
           {showUrlInput && (
             <input
@@ -350,7 +353,7 @@ export function FileUploadField({
                 setStatusMsg(null);
                 onChange(e.target.value);
               }}
-              placeholder="https://.../document.pdf or /api/media/..."
+              placeholder={t('admin.upload.docUrlPlaceholder')}
               className="mt-1.5 w-full min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:outline-none focus:border-teal-500"
             />
           )}
